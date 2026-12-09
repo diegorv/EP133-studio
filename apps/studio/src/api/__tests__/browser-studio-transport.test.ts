@@ -462,6 +462,7 @@ describe("BrowserStudioTransport", () => {
         pad: { ...before, slot },
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
+      playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -513,6 +514,15 @@ describe("BrowserStudioTransport", () => {
     const changed = await transport.command("pad_set", { pad: "A.", settings: { sound: 2 } });
     expect(changed.pad).toMatchObject({ pad: "A.", sound: 2 });
 
+    await expect(transport.command("play_sample", { slot: 706 })).resolves.toBe(
+      "playing slot 706 on the EP-133",
+    );
+    expect(hw.playSample).toHaveBeenCalledWith(706, expect.any(Function));
+    await expect(transport.command("play_sample", { slot: 0 })).rejects.toThrow(
+      "Choose a sample slot from 1 to 999",
+    );
+    expect(hw.playSample).toHaveBeenCalledTimes(1);
+
     vi.stubGlobal("document", undefined);
     const backupReply = await transport.command("backup", {});
     expect(backupReply).toBe("backup started");
@@ -544,6 +554,7 @@ describe("BrowserStudioTransport", () => {
         pad: { ...before, slot },
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
+      playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -678,6 +689,7 @@ describe("BrowserStudioTransport", () => {
         pad: { ...before, slot },
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
+      playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -753,6 +765,7 @@ describe("BrowserStudioTransport", () => {
         deviceProject = project;
         return { kind: "open-project" as const, project, previous };
       }),
+      playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",

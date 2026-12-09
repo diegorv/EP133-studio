@@ -18,6 +18,7 @@ import {
   file_init_payload,
   file_open_project,
   file_pad_node,
+  file_play_sample,
   file_preflight_frame,
   file_projects_node,
   file_timeout_ms,
@@ -354,6 +355,10 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (!job.before.slot) throw new Error("This pad has no sample");
     await checkPad(protocol, job.project, job.before, signal);
     return { kind: "play-pad" };
+  }
+  if (job.kind === "play-sample") {
+    await exchange(protocol, file_play_sample(job.slot), signal);
+    return { kind: "play-sample" };
   }
   if (job.kind === "open-project") {
     const { project } = job;

@@ -166,6 +166,10 @@ export interface HardwareDeviceTransport {
     project: number,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "open-project" }>>;
+  playSample(
+    slot: number,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "play-sample" }>>;
   captureBackup(
     seed: [],
     onProgress: (message: string) => void,
@@ -1400,6 +1404,21 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
               await readGroupPads(hw, "A");
             }
             return { project: activeProject ?? 1 };
+          });
+          break;
+        }
+        case "play_sample": {
+          const hw = activeHardware();
+          if (!hw) {
+            throw new CommandError("Connect an EP-133 over USB to play a sample on it.");
+          }
+          const slot = req.slot;
+          if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 999) {
+            throw new CommandError("Choose a sample slot from 1 to 999");
+          }
+          result = await enqueueHardware(hw, async () => {
+            await hw.playSample(slot, () => {});
+            return `playing slot ${slot} on the EP-133`;
           });
           break;
         }

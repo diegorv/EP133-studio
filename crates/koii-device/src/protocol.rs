@@ -382,6 +382,13 @@ pub fn stat_request(node: u16) -> [u8; 3] {
     [0x0b, hi, lo]
 }
 
+/// Play a sample slot's raw audio on the EP-133, ignoring any pad's trim and envelope.
+pub fn play_request(slot: u16) -> Result<[u8; 4], DeviceError> {
+    check_slot(slot)?;
+    let [hi, lo] = slot.to_be_bytes();
+    Ok([0x05, 0x01, hi, lo])
+}
+
 pub fn parse_stat(node: u16, reply: &[u8]) -> Result<Node, DeviceError> {
     if reply.len() < 9 || word(reply) != node {
         return Err(error(format!("unexpected answer about node {node}")));
@@ -504,6 +511,13 @@ mod tests {
                 .0
                 .contains("internal error")
         );
+    }
+
+    #[test]
+    fn play_request_auditions_a_sample_slot() {
+        assert_eq!(play_request(706).unwrap(), [0x05, 0x01, 0x02, 0xc2]);
+        assert!(play_request(0).is_err());
+        assert!(play_request(1000).is_err());
     }
 
     #[test]

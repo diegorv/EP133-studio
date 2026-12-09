@@ -56,6 +56,7 @@ export type Job =
   | { kind: "assign-pad"; project: number; before: DevicePad; slot: number }
   | { kind: "play-pad"; project: number; before: DevicePad }
   | { kind: "open-project"; project: number }
+  | { kind: "play-sample"; slot: number }
   | { kind: "timeline"; text: string; channel: number }
   | { kind: "render"; preset: string };
 
@@ -77,6 +78,7 @@ export type JobResult =
   | { kind: "assign-pad"; pad: DevicePad }
   | { kind: "play-pad" }
   | { kind: "open-project"; project: number; previous: number }
+  | { kind: "play-sample" }
   | { kind: "timeline"; timeline: Timeline }
   | { kind: "render"; wav: Uint8Array<ArrayBuffer>; report: unknown };
 

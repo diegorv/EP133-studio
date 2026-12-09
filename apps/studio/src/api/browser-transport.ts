@@ -217,6 +217,10 @@ export class BrowserTransport {
     return this.run({ kind: "assign-pad", project, before, slot }, onProgress);
   }
 
+  playSample(slot: number, onProgress: PendingJob["onProgress"]) {
+    return this.run({ kind: "play-sample", slot }, onProgress);
+  }
+
   openProject(project: number, onProgress: PendingJob["onProgress"]) {
     return this.run({ kind: "open-project", project }, onProgress);
   }
