@@ -129,6 +129,8 @@ function localEp133GuidePlugin(): Plugin {
   };
 }
 
+const DEBUG_LOG_BATCH_LIMIT = 1024 * 1024;
+
 // Receives batches from src/api/debug-log.ts. Dev server only; `vite preview` serves a production build.
 function ep133DebugLogPlugin(): Plugin {
   const logFile = path.resolve(import.meta.dirname, "logs/ep133-debug.log");
@@ -138,8 +140,25 @@ function ep133DebugLogPlugin(): Plugin {
       fs.mkdirSync(path.dirname(logFile), { recursive: true });
       server.middlewares.use("/__ep133-debug-log", (req, res, next) => {
         if (req.method !== "POST") return next();
+        // Any site open in the browser can send a simple POST here. Only the Studio page and its
+        // Worker are same-origin, and pages cannot forge Sec-Fetch-Site.
+        if (req.headers["sec-fetch-site"] !== "same-origin") {
+          res.statusCode = 403;
+          res.end();
+          return;
+        }
         const chunks: Buffer[] = [];
-        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        let size = 0;
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > DEBUG_LOG_BATCH_LIMIT) {
+            res.statusCode = 413;
+            res.end();
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
         req.on("end", () => {
           fs.appendFile(logFile, Buffer.concat(chunks), (error) => {
             res.statusCode = error ? 500 : 204;
