@@ -22,6 +22,7 @@ import { useConfirmAction } from "@/components/sounds/use-confirm-action";
 import { useDeviceStore } from "@/stores/device-store";
 import { useI18n } from "@/stores/i18n-store";
 import { usePadsStore } from "@/stores/pads-store";
+import { realtimeBus } from "@/stores/realtime-bus";
 import { useSampleBankStore } from "@/stores/sample-bank-store";
 import { useStudioStore } from "@/stores/studio-store";
 
@@ -102,6 +103,8 @@ export function SampleLibrary() {
   const [rename, setRename] = useState<{ slot: number; name: string; previous: string } | null>(null);
   const [status, setStatus] = useState("");
   const [failure, setFailure] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [written, setWritten] = useState<{ done: number; total: number } | null>(null);
   const [dropPad, setDropPad] = useState<string | null>(null);
   const [dropSlot, setDropSlot] = useState<number | null>(null);
   const [recentUploads, setRecentUploads] = useState<number[]>([]);
@@ -116,6 +119,7 @@ export function SampleLibrary() {
   const focusRow = useRef(false);
   const scrollRow = useRef(false);
   const uploads = useRef(Promise.resolve());
+  const uploadingSlot = useRef<number | null>(null);
   const activeTransfer = useRef<Promise<void> | null>(null);
   const followedSelection = useRef<typeof deviceSelection>(null);
   const { isConfirming, confirmOrRun } = useConfirmAction();
@@ -134,6 +138,16 @@ export function SampleLibrary() {
     void port;
     setRecentUploads([]);
   }, [port]);
+
+  useEffect(
+    () =>
+      realtimeBus.onServerEvent((event) => {
+        if (event.type !== "upload" || event.stage !== "writing" || event.slot !== uploadingSlot.current)
+          return;
+        if (event.done !== undefined && event.total) setWritten({ done: event.done, total: event.total });
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (
@@ -198,6 +212,7 @@ export function SampleLibrary() {
   const activeSound = rows.includes(cursor) ? soundBySlot.get(cursor) : undefined;
   const linkedPads = activeSound ? (targetsBySlot.get(activeSound.slot) ?? []) : [];
   const uploadedSlots = new Set(recentUploads);
+  const percent = written ? Math.floor((written.done / written.total) * 100) : 0;
   const selectedOrActive = selectedSounds.length ? selectedSounds : activeSound ? [activeSound] : [];
   const selectedSlots = selectedOrActive.map((sound) => sound.slot);
   const activeWave = activeSound ? waveCache.current.get(activeSound.slot) : undefined;
@@ -354,6 +369,7 @@ export function SampleLibrary() {
     }
     device.setLibraryBusy(true);
     setFailure(false);
+    setNotice("");
     setStatus(label);
     const transfer = (async () => {
       try {
@@ -409,20 +425,35 @@ export function SampleLibrary() {
             throw new Error(
               t("所选槽位之后没有足够的空槽。", "There are not enough free slots after the selected slot."),
             );
+          const next = free[0];
+          if (occupied.has(initial) && next !== undefined)
+            setNotice(
+              t(
+                `${slotLabel(initial)} 已占用，上传到下一个空槽 ${slotLabel(next)}。`,
+                `Slot ${slotLabel(initial)} is occupied; uploading to the next free slot, ${slotLabel(next)}.`,
+              ),
+            );
           const complete: number[] = [];
-          for (const [index, file] of files.entries()) {
-            const slot = free[index];
-            if (slot === undefined) continue;
-            setStatus(`${index + 1}/${files.length} · ${slotLabel(slot)} · ${file.name}`);
-            try {
-              await command("upload_sample", { ...(await encodeSampleFile(file)), slot, only_empty: true });
-            } catch (cause) {
-              throw new Error(
-                `${file.name} · ${complete.length}/${files.length}: ${cause instanceof Error ? cause.message : String(cause)}`,
-              );
+          try {
+            for (const [index, file] of files.entries()) {
+              const slot = free[index];
+              if (slot === undefined) continue;
+              uploadingSlot.current = slot;
+              setWritten(null);
+              setStatus(`${index + 1}/${files.length} · ${slotLabel(slot)} · ${file.name}`);
+              try {
+                await command("upload_sample", { ...(await encodeSampleFile(file)), slot, only_empty: true });
+              } catch (cause) {
+                throw new Error(
+                  `${file.name} · ${complete.length}/${files.length}: ${cause instanceof Error ? cause.message : String(cause)}`,
+                );
+              }
+              complete.push(slot);
+              setRecentUploads([...complete]);
             }
-            complete.push(slot);
-            setRecentUploads([...complete]);
+          } finally {
+            uploadingSlot.current = null;
+            setWritten(null);
           }
           if (target.pad || target.group) await assign(complete, target, expectedProject);
           if (complete[0]) locate(complete[0], false);
@@ -840,8 +871,28 @@ export function SampleLibrary() {
             className={`font-mono text-[10px] ${failure || error ? "text-te-red" : "text-te-muted"}`}
           >
             {error || status}
+            {!error && written
+              ? ` · ${
+                  written.done < written.total
+                    ? t(`写入 ${percent}%`, `writing ${percent}%`)
+                    : t("正在 EP-133 上校验", "checking on the EP-133")
+                }`
+              : ""}
           </p>
         )}
+        {written && (
+          <div
+            role="progressbar"
+            aria-label={t("上传进度", "Upload progress")}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-1 w-full overflow-hidden rounded-full bg-te-line-soft"
+          >
+            <div className="h-full bg-te-orange transition-[width]" style={{ width: `${percent}%` }} />
+          </div>
+        )}
+        {notice && <p className="font-mono text-[10px] text-te-muted">{notice}</p>}
       </section>
       <SampleLibraryInspector
         sound={activeSound}

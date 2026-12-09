@@ -85,6 +85,28 @@ describe("BrowserTransport", () => {
     expect(output.send).toHaveBeenNthCalledWith(3, [0x81, 81, 0]);
   });
 
+  it("passes the worker's byte progress to the caller", async () => {
+    const { reply } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    await transport.connect();
+    const onProgress = vi.fn();
+
+    const upload = transport.uploadPcm(99, "kick", new Uint8Array([1, 2]), 1, {}, onProgress);
+    reply({ type: "progress", message: "Writing 1/2 PCM bytes", bytes: { done: 1, total: 2 } });
+    reply({
+      type: "done",
+      id: 1,
+      result: {
+        kind: "upload",
+        occupied: 1,
+        sound: { slot: 99, name: "kick", bytes: 2, crc: 1, metadata: {} },
+      },
+    });
+    await upload;
+    expect(onProgress).toHaveBeenCalledWith("Writing 1/2 PCM bytes", { done: 1, total: 2 });
+    transport.disconnect();
+  });
+
   it("rejects an in-flight upload on USB loss and releases the session after closing the ports", async () => {
     const { access, input, output, workerMessage, terminate, held, reply } = browser();
     const onDisconnect = vi.fn();

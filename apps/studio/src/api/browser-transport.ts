@@ -7,7 +7,7 @@ interface PendingJob {
   id: number;
   resolve: (result: JobResult) => void;
   reject: (error: unknown) => void;
-  onProgress: (message: string) => void;
+  onProgress: (message: string, bytes?: { done: number; total: number }) => void;
 }
 
 type TimedMidiOutput = MIDIOutput & { clear?: () => void };
@@ -320,7 +320,7 @@ export class BrowserTransport {
       return;
     }
     if (data.type === "progress") {
-      pending.onProgress(data.message);
+      pending.onProgress(data.message, data.bytes);
       return;
     }
     if (data.id !== pending.id) return;

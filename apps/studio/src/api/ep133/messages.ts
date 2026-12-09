@@ -97,7 +97,7 @@ export type PageMessage =
 
 export type WorkerMessage =
   | { type: "send"; bytes: Uint8Array<ArrayBuffer> }
-  | { type: "progress"; message: string }
+  | { type: "progress"; message: string; bytes?: { done: number; total: number } }
   | { type: "log"; line: string }
   | { type: "done"; id: number; result: JobResult }
   | { type: "error"; id: number; message: string };

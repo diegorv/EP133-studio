@@ -949,4 +949,36 @@ describe("BrowserStudioTransport", () => {
     ).rejects.toThrow("settings must be an object");
     expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
   });
+
+  it("reports how many PCM bytes an upload has written", async () => {
+    const uploadPcm = fakeHardware().uploadPcm;
+    const hw = fakeHardware({
+      uploadPcm: vi.fn(async (slot, name, pcm, channels, settings, onProgress) => {
+        onProgress("Opened slot 601");
+        onProgress("Writing 433/866 PCM bytes", { done: 433, total: 866 });
+        return uploadPcm(slot, name, pcm, channels, settings, onProgress);
+      }),
+    });
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    const events: StudioEvent[] = [];
+    cleanups.push(
+      transport.listenEvents(
+        (event) => events.push(event),
+        () => {},
+      ),
+    );
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+
+    await transport.command("upload_sample", { slot: 601, pcm: btoa("\x01\x02"), name: "kick" });
+    const writing = events.filter((event) => event.type === "upload" && event.stage === "writing");
+    expect(writing).toEqual([
+      expect.objectContaining({ slot: 601, name: "kick" }),
+      expect.objectContaining({ slot: 601, name: "kick", done: 433, total: 866 }),
+    ]);
+    expect(writing[0]).not.toHaveProperty("done");
+  });
 });

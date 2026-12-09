@@ -190,7 +190,7 @@ export interface HardwareDeviceTransport {
     pcm: Uint8Array<ArrayBuffer>,
     channels: number,
     settings: Record<string, unknown>,
-    onProgress: (message: string) => void,
+    onProgress: (message: string, bytes?: { done: number; total: number }) => void,
   ): Promise<Extract<JobResult, { kind: "upload" }>>;
 }
 
@@ -1458,7 +1458,15 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
               pcm,
               channels,
               settings as Record<string, unknown>,
-              () => emit({ type: "upload", time: nowSeconds(), stage: "writing", slot, name: sampleName }),
+              (_, bytes) =>
+                emit({
+                  type: "upload",
+                  time: nowSeconds(),
+                  stage: "writing",
+                  slot,
+                  name: sampleName,
+                  ...bytes,
+                }),
             );
             cachedListing = null;
             cachedDirectory = null;

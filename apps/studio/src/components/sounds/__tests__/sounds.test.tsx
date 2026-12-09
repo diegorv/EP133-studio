@@ -10,6 +10,7 @@ import { useDesignerStore } from "@/stores/designer-store";
 import { useDeviceStore } from "@/stores/device-store";
 import { usePacksStore } from "@/stores/packs-store";
 import { usePadsStore } from "@/stores/pads-store";
+import { realtimeBus } from "@/stores/realtime-bus";
 import { useStudioStore } from "@/stores/studio-store";
 
 const MOCK_SCHEMA: DesignSchema = {
@@ -419,6 +420,103 @@ describe("M4 sounds view components", () => {
     expect(screen.getByRole("button", { name: "Download (2)" })).toBeEnabled();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show waveform" })));
     expect(fetchMock).toHaveBeenCalledWith("/api/sample.wav?slot=101&preview=1", expect.anything());
+  });
+
+  it("says where a file dropped on an occupied slot goes and shows the upload's progress", async () => {
+    useDeviceStore.setState({
+      directory: null,
+      loadingDirectory: false,
+      directoryError: null,
+      libraryBusy: false,
+    });
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        decodeAudioData = vi.fn().mockResolvedValue({
+          numberOfChannels: 1,
+          duration: 0.01,
+          length: 4,
+          sampleRate: 46875,
+          getChannelData: () => new Float32Array(4),
+        });
+      },
+    );
+    const sounds = [
+      {
+        slot: 97,
+        name: "Taken kick",
+        seconds: 0.2,
+        bytes: 18800,
+        channels: 1,
+        samplerate: 46875,
+        ours: false,
+      },
+    ];
+    let finishUpload: (() => void) | undefined;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/upload_sample") {
+        await new Promise<void>((resolve) => {
+          finishUpload = resolve;
+        });
+        return { ok: true, json: async () => ({ ok: true, result: { slot: 98 } }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          result: url === "/api/sample_directory" ? { sounds, occupied: 1, empty: 998, bytes: 18800 } : null,
+        }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SampleLibrary />);
+    const taken = await screen.findByRole("button", { name: /097 Taken kick/ });
+    const file = new File([new Uint8Array(8)], "vox.wav", { type: "audio/wav" });
+    fireEvent.drop(taken, { dataTransfer: { files: [file], types: ["Files"], getData: () => "" } });
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/upload_sample",
+        expect.objectContaining({ body: expect.stringContaining('"slot":98') }),
+      ),
+    );
+    expect(
+      screen.getByText("Slot 097 is occupied; uploading to the next free slot, 098."),
+    ).toBeInTheDocument();
+    act(() =>
+      realtimeBus.emitServerEvent({
+        type: "upload",
+        time: 0,
+        stage: "writing",
+        slot: 98,
+        done: 50,
+        total: 200,
+      }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("1/1 · 098 · vox.wav · writing 25%");
+    expect(screen.getByRole("progressbar", { name: "Upload progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "25",
+    );
+    act(() =>
+      realtimeBus.emitServerEvent({
+        type: "upload",
+        time: 0,
+        stage: "writing",
+        slot: 98,
+        done: 200,
+        total: 200,
+      }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("1/1 · 098 · vox.wav · checking on the EP-133");
+
+    await act(async () => finishUpload?.());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Done"));
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Slot 097 is occupied; uploading to the next free slot, 098."),
+    ).toBeInTheDocument();
   });
 
   it("renders PadMapPanel, loads pad map, and switches groups", async () => {

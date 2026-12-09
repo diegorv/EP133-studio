@@ -59,9 +59,9 @@ function trace(message: string) {
   if (debugLogEnabled) notify({ type: "log", line: debugLine("worker", message) });
 }
 
-function progress(message: string) {
+function progress(message: string, bytes?: { done: number; total: number }) {
   trace(`progress: ${message}`);
-  notify({ type: "progress", message });
+  notify({ type: "progress", message, bytes });
 }
 
 let operation: AbortController | undefined;
@@ -462,7 +462,10 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
         case "writing":
           if (update.done === update.total || update.done - lastReportedBytes >= 4096) {
             lastReportedBytes = update.done;
-            progress(`Writing ${update.done}/${update.total} PCM bytes`);
+            progress(`Writing ${update.done}/${update.total} PCM bytes`, {
+              done: update.done,
+              total: update.total,
+            });
           }
           break;
         case "complete": {
