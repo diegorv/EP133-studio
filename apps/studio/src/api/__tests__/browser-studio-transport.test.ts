@@ -461,6 +461,7 @@ describe("BrowserStudioTransport", () => {
         kind: "assign-pad" as const,
         pad: { ...before, slot },
       })),
+      openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -542,6 +543,7 @@ describe("BrowserStudioTransport", () => {
         kind: "assign-pad" as const,
         pad: { ...before, slot },
       })),
+      openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -675,6 +677,7 @@ describe("BrowserStudioTransport", () => {
         kind: "assign-pad" as const,
         pad: { ...before, slot },
       })),
+      openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -717,5 +720,89 @@ describe("BrowserStudioTransport", () => {
     expect(pads.project).toBe(1);
     expect(project.project).toBe(1);
     expect(maxInFlight).toBe(1);
+  });
+
+  it("opens a project over USB and reads pads from the newly opened project", async () => {
+    let connected = false;
+    let deviceProject = 1;
+    const hw: HardwareDeviceTransport = {
+      connect: vi.fn(async () => {
+        connected = true;
+      }),
+      disconnect: vi.fn(() => {
+        connected = false;
+      }),
+      isConnected: () => connected,
+      portName: () => (connected ? "EP-133" : null),
+      sendMidi: vi.fn(),
+      clearMidi: vi.fn(),
+      readSamples: vi.fn(async () => ({ kind: "directory" as const, chunkBytes: 433, sounds: [] })),
+      readSampleDirectory: vi.fn(async () => ({ kind: "directory" as const, chunkBytes: 433, sounds: [] })),
+      readPadGroup: vi.fn(async (group) => ({
+        kind: "pad-group" as const,
+        project: deviceProject,
+        group,
+        pads: [{ label: `${group}.`, slot: deviceProject, trimStart: 0, trimEnd: 100 }],
+      })),
+      assignPad: vi.fn(async (_p, before, slot) => ({
+        kind: "assign-pad" as const,
+        pad: { ...before, slot },
+      })),
+      openProject: vi.fn(async (project) => {
+        const previous = deviceProject;
+        deviceProject = project;
+        return { kind: "open-project" as const, project, previous };
+      }),
+      captureBackup: vi.fn(async () => ({
+        kind: "capture-backup" as const,
+        token: "t",
+        filename: "b.zip",
+        archive: new Uint8Array([1]),
+        sounds: 0,
+        projects: 0,
+        reused: 0,
+      })),
+      protectSavedBackup: vi.fn(async () => ({ kind: "protect-backup" as const, sounds: 0, projects: 0 })),
+      uploadSample: vi.fn(async (slot, name) => ({
+        kind: "upload" as const,
+        occupied: 1,
+        sound: { slot, name, bytes: 100, crc: 1, metadata: {} },
+      })),
+    };
+
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    const events: StudioEvent[] = [];
+    cleanups.push(
+      transport.listenEvents(
+        (event) => events.push(event),
+        () => {},
+      ),
+    );
+
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+    expect((await transport.command("pads", { group: "A" })).project).toBe(1);
+
+    const opened = await transport.command("project_open", { project: 3 });
+    expect(opened).toEqual({ project: 3, message: "project 3 is open (was 1)" });
+    expect(hw.openProject).toHaveBeenCalledWith(3, expect.any(Function));
+    expect(events).toContainEqual(expect.objectContaining({ type: "project", project: 3, previous: 1 }));
+    expect((await transport.command("project", {})).project).toBe(3);
+
+    await transport.command("pad_set", { pad: "A.", settings: { sound: 7 } });
+    expect(hw.assignPad).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ label: "A.", slot: 3 }),
+      7,
+      expect.any(Function),
+    );
+
+    await expect(transport.command("project_open", { project: 10 })).rejects.toThrow(
+      "Choose a project from 1 to 9",
+    );
+    expect(hw.openProject).toHaveBeenCalledTimes(1);
   });
 });

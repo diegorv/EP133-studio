@@ -161,6 +161,10 @@ export interface HardwareDeviceTransport {
     slot: number,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "assign-pad" }>>;
+  openProject(
+    project: number,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "open-project" }>>;
   captureBackup(
     seed: [],
     onProgress: (message: string) => void,
@@ -1395,6 +1399,25 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
               await readGroupPads(hw, "A");
             }
             return { project: activeProject ?? 1 };
+          });
+          break;
+        }
+        case "project_open": {
+          const hw = activeHardware();
+          if (!hw) {
+            throw new CommandError("Connect an EP-133 over USB to open a project.");
+          }
+          const project = req.project;
+          if (typeof project !== "number" || !Number.isInteger(project) || project < 1 || project > 9) {
+            throw new CommandError("Choose a project from 1 to 9");
+          }
+          result = await enqueueHardware(hw, async () => {
+            const opened = await hw.openProject(project, () => {});
+            if (opened.project !== opened.previous) cachedPads.clear();
+            activeProject = opened.project;
+            emit({ type: "project", time: nowSeconds(), project: opened.project, previous: opened.previous });
+            const suffix = opened.project === opened.previous ? " already" : ` (was ${opened.previous})`;
+            return { project: opened.project, message: `project ${opened.project} is open${suffix}` };
           });
           break;
         }

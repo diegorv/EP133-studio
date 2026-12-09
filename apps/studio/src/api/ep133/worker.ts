@@ -13,6 +13,7 @@ import {
   file_assign_pad,
   file_chunk_size,
   file_init_payload,
+  file_open_project,
   file_pad_node,
   file_preflight_frame,
   file_projects_node,
@@ -332,6 +333,26 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (!job.before.slot) throw new Error("This pad has no sample");
     await checkPad(protocol, job.project, job.before, signal);
     return { kind: "play-pad" };
+  }
+  if (job.kind === "open-project") {
+    const { project } = job;
+    const activate = file_open_project(project, 0);
+    const selectGroup = file_open_project(project, 1);
+    const selectPad = file_open_project(project, 2);
+    const previous = await readProject(protocol, signal);
+    if (previous === project) return { kind: "open-project", project, previous };
+    await silence(file_write_preflight_ms(), signal, file_preflight_frame);
+    await exchange(protocol, activate, signal);
+    await silence(300, signal, file_preflight_frame);
+    if ((await readProject(protocol, signal)) !== project) {
+      throw new Error(`The EP-133 stayed on project ${previous}`);
+    }
+    await exchange(protocol, selectGroup, signal);
+    await exchange(protocol, selectPad, signal);
+    // Starting playback right after a switch can flood MIDI notes while the sequencer loads.
+    progress(`Waiting for project ${project} to load`);
+    await silence(6000, signal, file_preflight_frame);
+    return { kind: "open-project", project, previous };
   }
   const nodes = await listSounds(protocol, signal);
 

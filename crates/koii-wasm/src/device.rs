@@ -1,5 +1,7 @@
 use crate::js_error;
-use koii_device::protocol::pads::{active_project, pad_node, sample_assignment};
+use koii_device::protocol::pads::{
+    active_project, open_project_writes, pad_node, sample_assignment,
+};
 use koii_device::protocol::{
     Directory, FileRead, INIT_REQUEST, MetadataRead, Node, PROJECTS_NODE, PendingRequest, Protocol,
     SOUNDS_NODE, Sound, SoundUpload, TIMEOUT, UploadUpdate, WRITE_PREFLIGHT, check_preflight,
@@ -115,6 +117,16 @@ pub fn file_assign_pad(node: u16, slot: u16, frames: u32) -> Result<Vec<u8>, JsV
         return Err(js_error("Choose a populated sample slot from 1 to 999"));
     }
     metadata_write(node, &sample_assignment(slot, frames)).map_err(js_error)
+}
+
+/// One of the three metadata writes that open `project` (`step` 0, 1, 2), in send order.
+#[wasm_bindgen]
+pub fn file_open_project(project: u16, step: usize) -> Result<Vec<u8>, JsValue> {
+    let mut writes = open_project_writes(project).map_err(js_error)?;
+    writes
+        .get_mut(step)
+        .map(std::mem::take)
+        .ok_or_else(|| js_error("Opening a project takes three writes"))
 }
 
 fn node_data(node: Node) -> Value {

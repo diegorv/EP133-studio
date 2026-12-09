@@ -215,6 +215,10 @@ export class BrowserTransport {
     return this.run({ kind: "assign-pad", project, before, slot }, onProgress);
   }
 
+  openProject(project: number, onProgress: PendingJob["onProgress"]) {
+    return this.run({ kind: "open-project", project }, onProgress);
+  }
+
   async playPad(project: number, before: DevicePad, channel: number): Promise<void> {
     const note = padToNote(before.label);
     if (note < 0 || !Number.isInteger(channel) || channel < 1 || channel > 16) {
