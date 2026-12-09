@@ -799,7 +799,7 @@ export function SampleLibrary() {
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             disabled={locked || !canDelete}
             aria-label={t("删除选中的采样", "Delete selected samples")}
             onClick={() =>
