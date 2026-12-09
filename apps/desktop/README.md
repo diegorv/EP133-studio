@@ -4,6 +4,8 @@ Throwaway prototype: the unchanged `apps/studio` dev server inside a Tauri 2 win
 Web MIDI, so `src-tauri/polyfill.js` implements the subset the Studio uses on top of `midir` commands
 in `src-tauri/src/main.rs`.
 
+What was tested, the results and what a real version needs: [POC_REPORT.md](POC_REPORT.md).
+
 Only one client may hold the EP-133 file session: close Chrome tabs with the Studio, EP Sample Tool
 and other MIDI tools first.
 
