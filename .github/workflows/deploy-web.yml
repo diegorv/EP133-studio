@@ -1,11 +1,7 @@
 name: Deploy Unified Web to Vercel
 
+# Manual only: this fork has no Vercel project or secrets, so automatic runs would fail.
 on:
-  push:
-    branches:
-      - main
-      - "feat/**"
-  pull_request:
   workflow_dispatch:
 
 concurrency:
