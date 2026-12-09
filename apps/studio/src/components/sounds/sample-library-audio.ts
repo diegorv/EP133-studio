@@ -21,22 +21,18 @@ export async function readSampleWave(slot: number, signal: AbortSignal): Promise
   return new OfflineAudioContext(1, 1, rate).decodeAudioData(wav);
 }
 
-function wavName(sound: SampleDirectoryEntry): string {
-  const name = sound.name.replace(/[<>:"/\\|?*]/g, "_");
-  return `${String(sound.slot).padStart(3, "0")} ${name}.wav`;
-}
-
 export async function downloadSamples(sounds: SampleDirectoryEntry[]) {
   const files: Record<string, Uint8Array<ArrayBuffer>> = {};
+  // The listing may only know a slot's file name; the download carries the sound's own name.
   for (const sound of sounds) {
-    const { bytes } = await fetchSampleWav(sound.slot);
-    files[wavName(sound)] = new Uint8Array(bytes);
+    const { bytes, filename } = await fetchSampleWav(sound.slot);
+    files[filename] = new Uint8Array(bytes);
   }
 
-  const single = sounds[0];
+  const single = Object.keys(files)[0];
   if (!single) return;
   const isArchive = sounds.length > 1;
-  const name = isArchive ? "EP-133 Samples.zip" : wavName(single);
+  const name = isArchive ? "EP-133 Samples.zip" : single;
   const bytes = isArchive ? (await import("fflate")).zipSync(files, { level: 0 }) : files[name];
   if (!bytes) return;
 
