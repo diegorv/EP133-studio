@@ -110,10 +110,10 @@
       const messages = batch.map((m) =>
         m.clear
           ? { id: m.id, clear: true }
-          : { id: m.id, bytes: m.bytes, delayMs: m.timestamp ? Math.max(0, m.timestamp - now) : 0 },
+          : { id: m.id, bytes: m.bytes, atMs: m.timestamp ? performance.timeOrigin + m.timestamp : null },
       );
       try {
-        await invoke("midi_send", { messages });
+        await invoke("midi_send", { messages, sentMs: performance.timeOrigin + now });
       } catch (error) {
         console.error("[midi bridge] send failed", error);
       }
@@ -136,10 +136,12 @@
     if (stats.batches === 0) return;
     const { batches, messages, bytes, rttTotal, rttMax } = stats;
     Object.assign(stats, { batches: 0, messages: 0, bytes: 0, rttTotal: 0, rttMax: 0 });
-    const late = await invoke("midi_stats").catch(() => null);
-    const lateText = late?.count
-      ? ` scheduled=${late.count} lateAvg=${(late.totalUs / late.count / 1000).toFixed(2)}ms lateMax=${(late.maxUs / 1000).toFixed(2)}ms`
-      : "";
+    const timing = await invoke("midi_stats").catch(() => null);
+    const describe = (label, t) =>
+      t?.count
+        ? ` ${label}=${t.count} ${label}Avg=${(t.totalUs / t.count / 1000).toFixed(2)}ms ${label}Max=${(t.maxUs / 1000).toFixed(2)}ms`
+        : "";
+    const lateText = describe("late", timing?.scheduled) + describe("ipc", timing?.ipc);
     log(
       `bridge ${STATS_MS / 1000}s: batches=${batches} messages=${messages} bytes=${bytes} ` +
         `invokeAvg=${(rttTotal / batches).toFixed(2)}ms invokeMax=${rttMax.toFixed(2)}ms${lateText}`,
