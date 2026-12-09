@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { PAD_KEYS } from "@ep133/core/device";
+import { debugLine, debugLogEnabled, summarize } from "../debug-log";
 import { type BackupChecksums, toCrc, verifyBackupFiles } from "./backup";
 import { captureBackup, type SampleReadCheckpoint } from "./capture-backup";
 import {
@@ -12,6 +13,8 @@ import {
   file_active_project,
   file_assign_pad,
   file_chunk_size,
+  file_describe_reply,
+  file_describe_request,
   file_init_payload,
   file_open_project,
   file_pad_node,
@@ -51,7 +54,12 @@ function notify(message: WorkerMessage) {
   }
 }
 
+function trace(message: string) {
+  if (debugLogEnabled) notify({ type: "log", line: debugLine("worker", message) });
+}
+
 function progress(message: string) {
+  trace(`progress: ${message}`);
   notify({ type: "progress", message });
 }
 
@@ -66,6 +74,8 @@ function silence<T>(
   onFrame?: (frame: Uint8Array) => T,
 ): Promise<void> {
   signal.throwIfAborted();
+  // Shorter waits are page pacing during reads; logging them would bury the protocol.
+  if (duration >= 50) trace(`wait ${duration} ms`);
   return new Promise((resolve, reject) => {
     const finish = (error?: unknown) => {
       clearTimeout(timer);
@@ -96,9 +106,20 @@ function exchange(
 ) {
   signal.throwIfAborted();
   const frame = protocol.start(payload);
+  const request = debugLogEnabled ? file_describe_request(payload) : "";
+  const sentAt = performance.now();
+  trace(`-> ${request}`);
   return new Promise<Uint8Array>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
     function finish(reply?: Uint8Array, error?: unknown) {
+      if (debugLogEnabled) {
+        const ms = Math.round(performance.now() - sentAt);
+        trace(
+          reply !== undefined
+            ? `<- ${file_describe_reply(reply)} (${ms} ms)`
+            : `!! ${request} failed after ${ms} ms: ${messageOf(error)}`,
+        );
+      }
       clearTimeout(timer);
       receive = undefined;
       signal.removeEventListener("abort", abort);
@@ -474,10 +495,12 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
 
 scope.onmessage = ({ data }: MessageEvent<PageMessage>) => {
   if (data.type === "frame") {
-    receive?.(data.bytes);
+    if (receive) receive(data.bytes);
+    else trace(`ignored frame from the EP-133 (${data.bytes.length} bytes)`);
     return;
   }
   if (data.type === "cancel") {
+    trace("cancel: device session ended");
     protectedSlots = undefined;
     captured = undefined;
     operation?.abort(new Error("Device session ended"));
@@ -490,10 +513,19 @@ scope.onmessage = ({ data }: MessageEvent<PageMessage>) => {
   }
   const controller = new AbortController();
   operation = controller;
+  const startedAt = performance.now();
+  const elapsed = () => Math.round(performance.now() - startedAt);
+  trace(`job #${id} ${job.kind} start ${summarize(job)}`);
   void run(job, controller.signal)
     .then(
-      (result) => notify({ type: "done", id, result }),
-      (error) => notify({ type: "error", id, message: messageOf(error) }),
+      (result) => {
+        trace(`job #${id} ${job.kind} done in ${elapsed()} ms ${summarize(result)}`);
+        notify({ type: "done", id, result });
+      },
+      (error) => {
+        trace(`job #${id} ${job.kind} failed in ${elapsed()} ms: ${messageOf(error)}`);
+        notify({ type: "error", id, message: messageOf(error) });
+      },
     )
     .finally(() => {
       operation = undefined;

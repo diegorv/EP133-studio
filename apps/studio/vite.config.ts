@@ -129,9 +129,31 @@ function localEp133GuidePlugin(): Plugin {
   };
 }
 
+// Receives batches from src/api/debug-log.ts. Dev server only; `vite preview` serves a production build.
+function ep133DebugLogPlugin(): Plugin {
+  const logFile = path.resolve(import.meta.dirname, "logs/ep133-debug.log");
+  return {
+    name: "ep133-debug-log",
+    configureServer(server) {
+      fs.mkdirSync(path.dirname(logFile), { recursive: true });
+      server.middlewares.use("/__ep133-debug-log", (req, res, next) => {
+        if (req.method !== "POST") return next();
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        req.on("end", () => {
+          fs.appendFile(logFile, Buffer.concat(chunks), (error) => {
+            res.statusCode = error ? 500 : 204;
+            res.end();
+          });
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: process.env.STUDIO_BASE ?? "./",
-  plugins: [react(), tailwindcss(), localEp133GuidePlugin()],
+  plugins: [react(), tailwindcss(), localEp133GuidePlugin(), ep133DebugLogPlugin()],
   build: {
     outDir: "dist",
   },

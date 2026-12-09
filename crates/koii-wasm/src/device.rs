@@ -1,4 +1,5 @@
 use crate::js_error;
+use koii_device::protocol::describe::{describe_reply, describe_request};
 use koii_device::protocol::pads::{
     active_project, open_project_writes, pad_node, sample_assignment,
 };
@@ -127,6 +128,16 @@ pub fn file_open_project(project: u16, step: usize) -> Result<Vec<u8>, JsValue> 
         .get_mut(step)
         .map(std::mem::take)
         .ok_or_else(|| js_error("Opening a project takes three writes"))
+}
+
+#[wasm_bindgen]
+pub fn file_describe_request(payload: &[u8]) -> String {
+    describe_request(payload)
+}
+
+#[wasm_bindgen]
+pub fn file_describe_reply(reply: &[u8]) -> String {
+    describe_reply(reply)
 }
 
 fn node_data(node: Node) -> Value {

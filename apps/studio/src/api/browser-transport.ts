@@ -1,4 +1,5 @@
 import { type GroupId, padToNote } from "@ep133/core/device";
+import { appendDebugLines, debugLog } from "./debug-log";
 import type { BackupFile, DevicePad, Job, JobResult, PageMessage, WorkerMessage } from "./ep133/messages";
 import { CommandError } from "./transport";
 
@@ -156,6 +157,7 @@ export class BrowserTransport {
   disconnect(reason = "Disconnected from the EP-133."): void {
     const session = this.session;
     this.session = undefined;
+    if (session) debugLog("device", `disconnect: ${reason}`);
     const error = new CommandError(reason);
     this.attempt?.abort(error);
     if (session) {
@@ -288,6 +290,10 @@ export class BrowserTransport {
   }
 
   private handleMessage(session: Session, output: MIDIOutput, data: WorkerMessage): void {
+    if (data.type === "log") {
+      appendDebugLines([data.line]);
+      return;
+    }
     const pending = session.pending;
     if (this.session !== session || !pending) return;
     if (data.type === "send") {

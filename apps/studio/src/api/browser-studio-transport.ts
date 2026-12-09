@@ -1,6 +1,7 @@
 import { GROUPS, type GroupId, noteName } from "@ep133/core/device";
 import { downloadBlob } from "@/components/ui/download";
 import { BrowserTransport, type BrowserTransportOptions } from "./browser-transport";
+import { debugLog, debugLogEnabled, summarize } from "./debug-log";
 import type { DevicePad, JobResult, Sound } from "./ep133/messages";
 import {
   CommandError,
@@ -1770,10 +1771,31 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     }
   }
 
+  async function tracedCommand<K extends CommandName>(
+    name: K,
+    body?: CommandMap[K]["req"],
+  ): Promise<CommandMap[K]["res"]> {
+    if (!debugLogEnabled) return runCommand(name, body);
+    const startedAt = performance.now();
+    const elapsed = () => Math.round(performance.now() - startedAt);
+    debugLog("command", `${name} ${summarize(body ?? {})}`);
+    try {
+      const result = await runCommand(name, body);
+      debugLog("command", `${name} ok in ${elapsed()} ms ${summarize(result)}`);
+      return result;
+    } catch (error) {
+      debugLog(
+        "command",
+        `${name} failed in ${elapsed()} ms: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
+    }
+  }
+
   return {
     mode: "browser",
 
-    command: runCommand,
+    command: tracedCommand,
 
     async getState(): Promise<FullState> {
       try {

@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use std::fmt;
 use std::time::Duration;
 
+pub mod describe;
 pub mod pads;
 mod read;
 mod upload;
