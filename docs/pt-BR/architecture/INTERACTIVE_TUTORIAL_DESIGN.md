@@ -29,11 +29,11 @@ Para o caminho principal de implementação, adotamos as duas escolhas técnicas
 
 ```mermaid
 flowchart LR
-  SRC["静态交互课 / 网页 AI 教练流式 Markdown"] --> PARSE["Layer 2: 确定性文本解析管线\n(中英别名 + 组合键/动作意图识别)"]
-  PARSE --> UI["教学卡片 / 聊天气泡\n(内联键位 Chip · Hover 步骤行 · AI 动作卡)"]
-  UI -- "悬停 / 点击" --> HW["Layer 3: packages/hardware 活面板\n动作语义高亮 (Hold/Press/Turn) + 预期屏幕预览 + 悬浮胶囊"]
-  HW -- "点击虚拟垫 / 动作卡" --> TR["StudioTransport (Web MIDI / 本地服务器)"]
-  TR -- "实机双向回传" --> VERIFY["Layer 4: 真机操作校验器\n(音符/选组/选Pad/BPM 自动过关打勾)"]
+  SRC["Aulas interativas estáticas / Markdown em streaming do coach de IA web"] --> PARSE["Layer 2: pipeline determinístico de parsing de texto\n(aliases em chinês/inglês + reconhecimento de combinações de teclas/intenção de ação)"]
+  PARSE --> UI["Cards de aula / balões de chat\n(chips de tecla inline · linhas de passo com hover · cards de ação da IA)"]
+  UI -- "hover / clique" --> HW["Layer 3: packages/hardware painel ao vivo\ndestaques semânticos de ação (Hold/Press/Turn) + prévia esperada da tela + cápsula flutuante"]
+  HW -- "clique no pad virtual / card de ação" --> TR["StudioTransport (Web MIDI / servidor local)"]
+  TR -- "retorno bidirecional do hardware" --> VERIFY["Layer 4: verificador de ações no hardware\n(notas / seleção de grupo / seleção de pad / BPM marcados automaticamente)"]
   VERIFY --> UI
 ```
 
@@ -109,9 +109,9 @@ export interface ControlHighlight {
 }
 
 export interface ScreenPreviewHint {
-  mainText?: string;       // 例如 "111" / "SND" / "P.09"
+  mainText?: string;       // ex.: "111" / "SND" / "P.09"
   activeMode?: "SOUND" | "MAIN" | "TEMPO" | "FX" | "KEYS" | null;
-  caption?: string;        // 一句话说明屏幕上应该出现什么现象
+  caption?: string;        // uma frase descrevendo o que deve aparecer na tela
 }
 
 export type TutorialVerification =

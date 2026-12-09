@@ -59,23 +59,23 @@ Comparando a renderização real em `http://localhost:3000/studio` com uma audit
 
 ```mermaid
 flowchart TD
-  Shell["M0 · 全局仪器壳层 (极简图标轨 + 44px LCD 走带顶栏)"] --> M1["M1 · 1:1 硬件真机与触感模拟 (@ep133/hardware)"]
-  Shell --> M2["M2 · 节拍与步进音序 (Beat Workbench)"]
-  Shell --> M3["M3 · 轨道编排与 Song 结构 (PROJECT.01 Arranger)"]
-  Shell --> M4["M4 · 音色合成与声学示波 (Sound Synth Lab)"]
-  Shell --> M5["M5 · 音色与采样库管理 (EP Sample Tool 活页夹)"]
-  Shell --> M6["M6 · 硬件连接、MIDI 监视与系统设置 (Device Telemetry)"]
-  Shell --> M7A["M7A · AI Agent 接线板 (MCP 独立演进)"]
-  Shell --> M7B["M7B · 联动式官方教程 (learn 50/50 分屏，零 AI 依赖)"]
+  Shell["M0 · Shell global do instrumento (trilho de ícones minimalista + barra superior de transporte LCD de 44px)"] --> M1["M1 · Hardware 1:1 e simulação tátil (@ep133/hardware)"]
+  Shell --> M2["M2 · Batidas e sequenciamento por passos (Beat Workbench)"]
+  Shell --> M3["M3 · Arranjo de trilhas e estrutura de Song (PROJECT.01 Arranger)"]
+  Shell --> M4["M4 · Síntese de timbres e osciloscópio acústico (Sound Synth Lab)"]
+  Shell --> M5["M5 · Gerenciamento de timbres e biblioteca de samples (fichário do EP Sample Tool)"]
+  Shell --> M6["M6 · Conexão de hardware, monitor MIDI e configurações do sistema (Device Telemetry)"]
+  Shell --> M7A["M7A · Patch bay do agente de IA (MCP evolui de forma independente)"]
+  Shell --> M7B["M7B · Tutorial oficial integrado (tela dividida 50/50 do learn, zero dependências de IA)"]
 
-  M1 <-->|"Group / Pad / X·Y / 播放头双向同步"| M2
-  M1 <-->|"真机点按 ↔ 槽位试听"| M5
-  M1 <-->|"正向步骤高亮 / 反向查章 / LCD PREVIEW"| M7B
-  M4 -->|"合成渲染 46.875 kHz WAV 入库"| M5
-  M2 -->|"Pattern 点阵嵌入 Scene"| M3
-  M7A -->|"MCP 工具流直接驱动"| M2
-  M7A -->|"MCP 音色/采样写入"| M4
-  M7A -.->|"后续可按需桥接教学卡片"| M7B
+  M1 <-->|"sincronização bidirecional de Group / Pad / X·Y / playhead"| M2
+  M1 <-->|"toque no hardware ↔ pré-escuta do slot"| M5
+  M1 <-->|"destaque direto de passos / busca reversa de capítulo / LCD PREVIEW"| M7B
+  M4 -->|"síntese renderizada em WAV de 46,875 kHz para a biblioteca"| M5
+  M2 -->|"grade de pontos do Pattern embutida na Scene"| M3
+  M7A -->|"chamadas de ferramentas MCP controlam diretamente"| M2
+  M7A -->|"gravação de timbres/samples via MCP"| M4
+  M7A -.->|"cards de aula podem ser conectados depois, se necessário"| M7B
 ```
 
 ---
@@ -87,9 +87,9 @@ flowchart TD
 - **Wireframe espacial alvo**:
 ```text
 +----+-------------------------------------------------------------------------------+
-|133 | [BEAT 节拍]   [ ▶ PAT  ▶ SONG  ■  ↻ 120.0 BPM | 1.2.4 | ▇▇ ]   [● USB] [🤖 MCP] |
+|133 | [BEAT Batida] [ ▶ PAT  ▶ SONG  ■  ↻ 120.0 BPM | 1.2.4 | ▇▇ ]   [● USB] [🤖 MCP] |
 +----+-------------------------------------------------------------------------------+
-| ▤  |                             主工作台桌面 (Level 0 切割垫)                        |
+| ▤  |              Área principal da bancada (Level 0 base de corte)                |
 ```
 
 | Componente alvo | Especificação visual e de construção | Pontos de interação e redesign |
@@ -122,13 +122,13 @@ flowchart TD
 - **Wireframe espacial alvo**:
 ```text
 +------------------------------------------------------------------------------+
-| [ luvsic_pt1 ]  [● 保存] [新建] [↶][↷]      1/16  4 Bars  [格子|乐谱|代码] [导出▾] |
+| [ luvsic_pt1 ] [● Salvar] [Novo] [↶][↷] 1/16 4 Bars [Grade|Part.|Cód.] [Exp▾]|
 +------------------------------------------------------------------------------+
-| 轨道 \ 刻度 |1 . . . 2 . . . 3 . . . 4 . . .| (1.5px 信号橙 60fps 播放头竖线)     |
-| [A] kick   | ▉ · · · ▉ · ░ · · · ▉ · · · ▓ · |  (上下拖拽直调力度高矮，右缘拉连音)  |
-| [B] jbass  | [F#1]── · [A1] · [C#2] [B1] · · |  (紧凑音高胶囊，点击弹出迷你琴键选择) |
+| Trilha\Grid|1 . . . 2 . . . 3 . . . 4 . . .| (playhead laranja 60fps)        |
+| [A] kick   | ▉ · · · ▉ · ░ · · · ▉ · · · ▓ · | (arraste: vel.; borda: liga)  |
+| [B] jbass  | [F#1]── · [A1] · [C#2] [B1] · · | (notas; clique abre teclado)  |
 +------------------------------------------------------------------------------+
-|  + 添加音轨 / MIDI 别名         [ ⚠ 3 条旋律轨与打击垫键位重叠 · 一键设为 Ch 1 ]     |
+|  + Trilha / alias MIDI  [ ⚠ 3 trilhas melódicas sobrepõem pads · Usar Ch 1 ] |
 +------------------------------------------------------------------------------+
 ```
 
@@ -149,16 +149,16 @@ flowchart TD
 - **Wireframe espacial alvo (modelado de perto no `PROJECT.01`)**:
 ```text
 +---------------------------------------------------------------------------------+
-| [ ▓▓▓ PROJECT.01 ▓▓▓ (堆叠橙脊) ]     [ 已保存 Song ▾ ] [ 保存 ] [ 导出 MIDI ] [时间|文本]|
+| [ ▓▓▓ PROJECT.01 ▓▓▓ ] [ Songs ▾ ] [ Salvar ] [ Exportar MIDI ] [Tempo|Texto]   |
 +---------------------------------------------------------------------------------+
 | ⏱ 120 BPM  | INTRO (S.01) ×1 |     VERSE (S.02) ×2      | BREAK (S.03) ×1 | (+) |
-| 总长 01:32  |1   2   3   4   |1   2   3   4   5   6  7  8|1   2   3   4   |     |
+| Total 01:32|1   2   3   4   |1   2   3   4   5   6  7  8|1   2   3   4   |     |
 +------------+-----------------+--------------------------+-----------------+-----+
-| [A] 鼓组    | [MIDI点阵Clip]  | [MIDI点阵Clip] [墨线波形]  | [MIDI点阵Clip]  |     |
-| [B] 贝斯    |                 | [━━●━━●━━○━━●━ FADER曲线]  | [墨线波形 Bass] |     |
-| [C] 旋律    | [===== 墨线对称波形 SAMPLE 1 =====]         | [墨线波形 S2]   |     |
+| [A] Bateria| [Clip MIDI]     | [Clip MIDI] [onda]       | [Clip MIDI]     |     |
+| [B] Baixo  |                 | [━━●━━●━━○━ curva FADER] | [onda Bass]     |     |
+| [C] Melodia| [===== onda simétrica SAMPLE 1 =====]      | [onda S2]       |     |
 +---------------------------------------------------------------------------------+
-|  ▾ 可用段落抽屉： [ 🔍 搜索 ] [boombap_v1 ⠿] [luvsic_full ⠿] [reflection_piano ⠿]    |
+|  ▾ Seções: [ 🔍 Buscar ] [boombap_v1 ⠿] [luvsic_full ⠿] [reflection_piano ⠿]    |
 +---------------------------------------------------------------------------------+
 ```
 
@@ -193,16 +193,16 @@ flowchart TD
 - **Wireframe espacial alvo (modelado de perto no EP Sample Tool)**:
 ```text
 +------------------------------+-----------------------------------------------+--+
-| [ P1 2 3 4 5 6 7 8 9 ] [读取]| ▓▓▓▓▓ SAMPLE LIBRARY   ◐ 42.1/128MB  [上传][刷新]|K |
+| [ P1 2 3 4 5 6 7 8 9 ] [Ler] | SAMPLE LIBRARY ◐42,1/128MB [Enviar][Atualizar]|K |
 | [A]  [B]  [C]  [D]           +-----------------------------------------------+I |
-| +-------+ +-------+ +-------+| 🔍 搜索名称或 001–999      [○ 仅显示已占槽位]     |C |
+| +-------+ +-------+ +-------+| 🔍 Buscar nome ou 001–999 [○ Só ocupados]     |C |
 | | 7 perc| | 8 ride| | 9 rid2||-----------------------------------------------+K |
 | +-------+ +-------+ +-------+| ● 001  MICRO KICK             0.21s  19KB [▶]  |S |
-| ...                          | ● 014  KICK 9X9 DIRT D [▶]   0.32s  35KB [×][↓]|N | ←(橙框)
+| ...                          | ● 014  KICK 9X9 DIRT D [▶]   0.32s  35KB [×][↓]|N | ←(moldura laranja)
 | | . kick| | 0 kic2| | E clap|+-----------------------------------------------+A |
-| +-------+ +-------+ +-------+| 行内波形: ──◆──◆─── (墨线中轴波) [分配到 A.] [写入] |R |
-| [A. kick thud #018] 音量/声像 |===============================================|E |
-|   [撤销]        [写入真机]    |  [ HELP ]          [ PACKS 装机 ]  [ BACKUP ]  |  |
+| +-------+ +-------+ +-------+| Onda: ──◆──◆─── (traço) [Atribuir A.] [Gravar]|R |
+| [A. kick thud #018] Vol/Pan  |===============================================|E |
+|   [Desfazer]  [Gravar no HW] |  [ HELP ]    [ PACKS instalar ]  [ BACKUP ]   |  |
 +------------------------------+-----------------------------------------------+--+
 ```
 
@@ -234,15 +234,15 @@ flowchart TD
 - **Wireframe espacial da view `learn` (duas colunas 50/50, sem banner redundante na barra superior)**:
 ```text
 +--------------------------------------+-----------------------------------------------+
-|  [◀ 目录]  7.2 用步进音序写节拍 [中|EN] |  USB 已连 P.06 · Group A · 单步 3/19 [步|整] |
+|  [◀ Índice] 7.2 Batida/step [中|EN]  |  USB P.06 · Group A · Passo 3/19 [Passo|Tudo] |
 +--------------------------------------+-----------------------------------------------+
-|  [ 点左侧按键查章节 ]                 |  (1) (2) [3] (4) ... (19)                      |
-|  +--------------------------------+  |  ## 3. 选择 Group A，按下 Pad 6              |
-|  |  EP-133 1:1 硬件真机            |  |  [按住 MAIN] + [点按 PAD 6]                   |
+|  [ Toque numa tecla → capítulo ]     |  (1) (2) [3] (4) ... (19)                     |
+|  +--------------------------------+  |  ## 3. Selecione o Group A e toque no Pad 6   |
+|  |  Hardware EP-133 1:1           |  |  [Segure MAIN] + [Toque PAD 6]                |
 |  |  [LCD: PREVIEW P.06 / 1.1.1]   |  |  -------------------------------------------  |
-|  |  Super Segment + 无发光 CoachRing|  |  ▸ 新手编曲补课（Collapsible 折叠说明）         |
-|  +--------------------------------+  |  ▸ 听觉示范对比（BrowserSynth 四踩 / Swing）    |
-|  操作引导胶囊：按住 MAIN + 点按 PAD 6   |  [ ○ 真机/演练/手动过关 ]       [ 上步 | 下步 ]  |
+|  |  Super Segment + CoachRing off |  |  ▸ Reforço para iniciantes (Collapsible)      |
+|  +--------------------------------+  |  ▸ Demo A/B (BrowserSynth 4-on-floor / Swing) |
+|  Guia: segure MAIN + toque PAD 6     |  [ ○ HW/Treino/Manual ]     [ Ant. | Próx. ]  |
 +--------------------------------------+-----------------------------------------------+
 ```
 

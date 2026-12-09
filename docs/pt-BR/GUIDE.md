@@ -59,14 +59,14 @@ No **Beginner (Guide) Mode**, cada view mostra um banner contextual conciso, e c
 - **02 · Song Parts**: navegue pela sua biblioteca de patterns para arrastar, adicionar ou sobrepor partes na timeline.
 - **03 · Export & Saved Songs**: salve/abra songs e exporte **MIDI** padrão (`.mid`) ou partituras **MusicXML**.
 
-## Sounds: biblioteca de samples, mapa de pads e designer em 46.875 kHz
+## Sounds: biblioteca de samples, mapa de pads e designer em 46,875 kHz
 
-![Pad Map, Sound Designer em 46.875 kHz, Vary x6 e Morph](../../screenshots/en/sounds.png)
+![Pad Map, Sound Designer em 46,875 kHz, Vary x6 e Morph](../../screenshots/en/sounds.png)
 
 - **Sample Library**: navegador e inspetor responsivos para samples guardados no EP-133 ou em backups locais: busque, ouça, inspecione metadados/formas de onda e atribua direto aos pads.
 - **01 · Pad Map**: inspecione todos os pads dos grupos A–D e ajuste ao vivo atribuições de slot, canais MIDI, play modes e níveis.
 - **02 · Sound Designer**: três abas especializadas; veja [SOUND_DESIGN.md](./SOUND_DESIGN.md) para todos os detalhes:
-  - **Design**: comece do zero ou a partir de 33 presets embutidos, empilhe até 6 camadas em 8 engines (`analog`, `fm`, `pluck`, `modal`, `metal`, `additive`, `noise`, `sample`), encadeie até 10 efeitos, inspecione a análise acústica e os sons mais próximos no aparelho, gere variações com **Vary ×6** ou faça **Morph** entre designs, e envie direto para slots vazios em 46,875 Hz / 16-bit.
+  - **Design**: comece do zero ou a partir de 33 presets embutidos, empilhe até 6 camadas em 8 engines (`analog`, `fm`, `pluck`, `modal`, `metal`, `additive`, `noise`, `sample`), encadeie até 10 efeitos, inspecione a análise acústica e os sons mais próximos no aparelho, gere variações com **Vary ×6** ou faça **Morph** entre designs, e envie direto para slots vazios em 46.875 Hz / 16-bit.
   - **Sample**: grave o áudio USB do EP-133, faça bounce de patterns em loops sincronizados ao tempo ou carregue arquivos WAV; aplique edições não destrutivas (trim, fades, reverse, normalize, mono, pitch, stretch) e fatie automaticamente por hits ou em fatias iguais.
   - **Kit**: gere 12 sons de bateria combinando para o Group A com um clique, em 6 estilos (`808`, `909`, `lofi`, `acoustic`, `industrial`, `glitch`), e envie todos em lote.
 - **03 · Sound Packs**: navegue, instale e gerencie sound packs selecionados.

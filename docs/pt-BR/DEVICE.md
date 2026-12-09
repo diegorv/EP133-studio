@@ -33,7 +33,7 @@ Do que este projeto depende, de onde vem cada informação e o quanto temos cert
 | Sync | MIDI clock in/out (24 PPQN), transport start/continue/stop (`FA`/`FB`/`FC`), sync 1/8, 1/16 ou 24 PPQN, MIDI thru | oficial; clock/transport de entrada verificado | acompanha o BPM do MIDI clock recebido e o estado de play/stop do hardware; toca notas a partir do computador sem enviar clock |
 | Samples | 999 slots, 128 MB (64 MB nas primeiras unidades) | oficial | |
 | Samples | Biblioteca lida pelo protocolo privado de arquivos (SysEx): listar, metadados, download, audição | hardware (protocolo da comunidade) | `list_device_sounds`, o módulo de samples, backups |
-| Samples | Armazenados como PCM 16-bit **little-endian** a 46,875 Hz (mono nos sons de fábrica desta unidade) | hardware | downloads são convertidos para WAV |
+| Samples | Armazenados como PCM 16-bit **little-endian** a 46.875 Hz (mono nos sons de fábrica desta unidade) | hardware | downloads são convertidos para WAV |
 | Samples | O metadado `crc` de cada sample é um CRC-32 padrão dos seus bytes de áudio | hardware | todo download e backup é conferido contra ele |
 | Samples | A leitura roda a cerca de 26 KB/s (uns 20 minutos para 33 MB) | hardware | backups copiam do backup anterior os samples que não mudaram |
 | Samples | Cada sample tem a sua própria nota raiz (ex.: o slot 401 "s95x round" é F1, a maioria é C4) | hardware | explica basslines soando transpostas |
@@ -43,7 +43,7 @@ Do que este projeto depende, de onde vem cada informação e o quanto temos cert
 | Samples | As configurações de cada sample são metadados JSON: `sound.rootnote`, `sound.pitch` (afinação fina, semitons), `sound.playmode` (`oneshot`, `key`, `legato`), `sound.loopstart`/`loopend` (frames; −1 para nenhum), `envelope.attack`/`release` (0–255), `sound.amplitude` (0–100), `time.mode` (`off` ou `bpm`), `sound.bpm`, `sound.bars` | hardware | sons criados no designer são enviados com esses valores definidos |
 | Samples | As configurações podem ser alteradas sem mexer no áudio; o CRC continua o mesmo | hardware | `change_sound_settings` |
 | Samples | Enums precisam ser escritos como strings, e `sound.playmode` só junto com `envelope.release` | hardware (regra da comunidade, confirmada) | validado antes de enviar |
-| Samples | O tempo sync aceita 60–180 BPM e 0.25–4 compassos; qualquer outro valor é recusado com "range error", inclusive o `sound.bpm` 0.0 que os sons de fábrica trazem | hardware | bounces são dobrados para caber na faixa (50 BPM × 1 compasso é enviado como 100 BPM × 2 compassos) |
+| Samples | O tempo sync aceita 60–180 BPM e 0,25–4 compassos; qualquer outro valor é recusado com "range error", inclusive o `sound.bpm` 0.0 que os sons de fábrica trazem | hardware | bounces são dobrados para caber na faixa (50 BPM × 1 compasso é enviado como 100 BPM × 2 compassos) |
 | Samples | Loops de fábrica usam o modo `key` ou `legato` com um loop sobre a parte sustentada e um release mais curto (64–128) | hardware (backup) | loops automáticos mudam um one-shot para `key` |
 | Samples | Para colocar um sample em um pad: SOUND, escolha o pad, depois − / + até a tela mostrar o número dele | oficial (quick start) | mostrado depois de cada upload |
 | Sequenciador | Patterns por grupo, compassos por pattern, projetos: as fontes divergem | desconhecido | não se aplica: o EP-133 Studio sequencia ao vivo via MIDI |
@@ -53,7 +53,7 @@ nota. Os limites do sequenciador do próprio EP-133 (patterns, compassos, posiç
 seu motor de som sim: vozes, play modes e quais pads escutam em quais canais.
 
 **Limites do próprio EP-133 Studio:** só 4/4; steps de 1/4, 1/8, 1/16, 1/32 ou tercinas de colcheia/semicolcheia; até
-1,024 steps por pattern; 20–300 BPM; swing 50–75 %; notas MIDI 0–127 nos canais 1–16.
+1.024 steps por pattern; 20–300 BPM; swing 50–75 %; notas MIDI 0–127 nos canais 1–16.
 O timing vem do computador; o agendamento não tem drift (testado dentro de 10 ms), mas a latência
 USB MIDI até o aparelho não foi medida.
 
@@ -198,7 +198,7 @@ envios de FX dos pads estavam em zero, ou o firmware não mapeia esses CCs; isso
 
 | Fato | Fonte |
 |------|--------|
-| MIDI via USB-C (class compliant) e entrada/saída TRS 3.5 mm **tipo A** | oficial |
+| MIDI via USB-C (class compliant) e entrada/saída TRS 3,5 mm **tipo A** | oficial |
 | Bank select (CC 0/32) alcança todos os sons 1–999; SysEx de identity request/reply | oficial (MIDI chart) |
 | Program change **não é mais mapeado** desde o OS 2.0.2 (ainda pode ser gravado/repassado) | oficial (release notes) |
 | MIDI clock off / in / out (códigos 100/101/102); sync in/out 1/8, 1/16, 24 PPQN | oficial |

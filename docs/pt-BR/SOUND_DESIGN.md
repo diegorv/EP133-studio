@@ -6,7 +6,7 @@ O EP-133 Studio tem um pequeno sintetizador e sampler feitos para o EP-133. Os d
 mesmo engine os renderiza para o seu AI Agent (via MCP), para o Sound Designer da bancada
 e para o upload, então o que você ouve no navegador é o que vai para o aparelho.
 
-Todo som é renderizado na taxa nativa do aparelho (46,875 Hz, 16-bit) e normalizado.
+Todo som é renderizado na taxa nativa do aparelho (46.875 Hz, 16-bit) e normalizado.
 O upload define a nota raiz, o loop e o play mode do sample para você.
 
 ## Um design
@@ -97,7 +97,7 @@ Haas). A maioria tem um `mix`.
   decay de 200–1100 ms (longo para 808s), mais um clique curto de ruído com highpass e um pouco de drive.
 - **Snare:** um corpo em onda triangular em 180–220 Hz com uma pequena queda, mais white noise com bandpass
   em 2–4 kHz. `transient` dá estalo.
-- **Clap:** ruído com `bursts` 3–4 e `spacing` 8–12 ms passando por um bandpass em cerca de 1.2 kHz,
+- **Clap:** ruído com `bursts` 3–4 e `spacing` 8–12 ms passando por um bandpass em cerca de 1,2 kHz,
   mais um reverb curto.
 - **Hats:** ruído com highpass acima de 7 kHz com uma camada de prato `metal`; decay de 30–60 ms fechado,
   250–400 ms aberto.

@@ -14,15 +14,15 @@ Eliminar a divisão entre `apps/studio/src/components/beat/Ep133Unit.tsx` (1.145
 
 ```text
 packages/hardware/src/
-├── index.ts                  # 统一导出 Ep133Unit, Ep133Screen, 类型与常量
-├── ep133-unit.tsx            # 整机总装（比例容器 + 键盘映射 + 组合键分发）
-├── ep133-top-bar.tsx         # 顶部 6 接口铭牌 + 右上角橙色电源拨钮 + 12×12 扬声器开孔
-├── ep133-screen.tsx          # 玻璃感段码 LCD（66 图标层 + 3 位 7 段码 + VU/XY 电平）
-├── ep133-screen-data.ts      # 890×251 官方 SVG 图层路径（SCREEN_LAYERS）
-├── ep133-knob.tsx            # 3D 阶梯旋钮（VOLUME / X / Y）指针拖拽与 Shift 细调
-├── ep133-fader.tsx           # 左侧凹槽推子（12 参数调制 + Shift 细调 + 双击复位）
-├── ep133-keycap.tsx          # 物理键帽与 4×3 打击垫（凹槽座 + LED 指示 + motion 压感）
-└── ep133.css                 # 极简残余规则（仅 SVG 段码特殊规则，其余 100% Tailwind v4）
+├── index.ts                  # exportação unificada: Ep133Unit, Ep133Screen, tipos e constantes
+├── ep133-unit.tsx            # montagem da unidade completa (contêiner proporcional + mapeamento de teclado + despacho de combinações)
+├── ep133-top-bar.tsx         # placa superior de 6 conectores + chave de energia laranja no canto superior direito + grade de alto-falante 12×12
+├── ep133-screen.tsx          # LCD de segmentos com aspecto de vidro (66 camadas de ícones + 7 segmentos de 3 dígitos + medidores VU/XY)
+├── ep133-screen-data.ts      # caminhos das camadas SVG oficiais 890×251 (SCREEN_LAYERS)
+├── ep133-knob.tsx            # knobs 3D escalonados (VOLUME / X / Y), arraste com ponteiro e ajuste fino com Shift
+├── ep133-fader.tsx           # fader rebaixado à esquerda (modulação de 12 parâmetros + ajuste fino com Shift + reset com duplo clique)
+├── ep133-keycap.tsx          # teclas físicas e pads 4×3 (base rebaixada + indicadores LED + sensação de pressão com motion)
+└── ep133.css                 # regras residuais mínimas (só casos especiais dos segmentos SVG; o resto é 100% Tailwind v4)
 ```
 
 ### 1.1 Contrato de componente controlado (compartilhado entre Studio e Site)
@@ -52,7 +52,7 @@ export type FaderTargetId =
   | "TUNE"  | "VEL"   | "MOD";
 
 export interface Ep133UnitProps {
-  /** 硬件实时状态 */
+  /** estado do hardware em tempo real */
   activeGroup: GroupId;
   activePad: PadKey | null;
   mode: Ep133Mode;
@@ -65,8 +65,8 @@ export interface Ep133UnitProps {
   faderTarget: FaderTargetId;
   faderValue: number;        // 0..100
   volumeValue: number;       // 0..100
-  knobX: number;             // 0..100（按模式映射到 GAIN/BPM/GRID/CUTOFF 等）
-  knobY: number;             // 0..100（按模式映射到 METRONOME/SWING/FX 等）
+  knobX: number;             // 0..100 (mapeado por modo para GAIN/BPM/GRID/CUTOFF etc.)
+  knobY: number;             // 0..100 (mapeado por modo para METRONOME/SWING/FX etc.)
   bpm: number;
   swing: number;
   grid: string;
@@ -77,7 +77,7 @@ export interface Ep133UnitProps {
   activePadKeys?: ReadonlySet<PadKey>;
   keyboardEnabled?: boolean;
   showKeyboardHints?: boolean;
-  /** 操作回调 */
+  /** callbacks de ação */
   onPadDown?: (pad: PadKey, modifiers: { shift: boolean }) => void;
   onPadUp?: (pad: PadKey) => void;
   onGroupSelect?: (group: GroupId, modifiers: { shift: boolean }) => void;

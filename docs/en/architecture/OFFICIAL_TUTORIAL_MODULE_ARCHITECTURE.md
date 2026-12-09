@@ -42,14 +42,14 @@ Building on these two patterns, the tutorial rendering engine uses a four-stage 
 
 ```mermaid
 flowchart LR
-  RAW["只读源数据 (catalog.json + 89 篇 MD)"] --> S1["Stage 1: 文档标准化 (Markdown -> TutorialDocument IR)"]
-  S1 --> S2["Stage 2: 5 条原型判定规则 (自动选模板)"]
-  S2 --> S3["Stage 3: 键位与动词意图规则 (自动生成高亮)"]
-  S3 --> S4["Stage 4: 稀疏 Overlay 合并 (屏幕预览 / 示范 / 补课 / 校验)"]
-  S4 --> RENDER["统一 TutorialRenderer + useLearnStore"]
-  RENDER <-- "正向高亮 / 反向查章" --> HW["左侧 Ep133HardwareUnit + Ep133Screen"]
-  RENDER -- "触发示范" --> AUDIO["BrowserSynth / StudioTransport"]
-  VERIFY["VerifyEngine (realtimeBus / pads / device)"] -- "过关状态" --> RENDER
+  RAW["Read-only source data (catalog.json + 89 MD pages)"] --> S1["Stage 1: document normalization (Markdown -> TutorialDocument IR)"]
+  S1 --> S2["Stage 2: 5 archetype classification rules (automatic template choice)"]
+  S2 --> S3["Stage 3: key and verb-intent rules (auto-generated highlights)"]
+  S3 --> S4["Stage 4: sparse overlay merge (screen previews / demos / primers / verification)"]
+  S4 --> RENDER["Unified TutorialRenderer + useLearnStore"]
+  RENDER <-- "forward highlight / reverse chapter lookup" --> HW["Left-side Ep133HardwareUnit + Ep133Screen"]
+  RENDER -- "trigger demo" --> AUDIO["BrowserSynth / StudioTransport"]
+  VERIFY["VerifyEngine (realtimeBus / pads / device)"] -- "pass state" --> RENDER
 ```
 
 ### 2.1 Stage 1: Document Normalization (Markdown → `TutorialDocument` IR)
@@ -118,7 +118,7 @@ export interface ControlHighlight {
 export type PageArchetype = "hub" | "step-flow" | "table-ref" | "topic-cards" | "simple-note";
 
 export interface ScreenPreviewOverlay {
-  digits: string; // 例如 "P.06" | "014" | "1.1.1" | "LN.1" | "C-b" | "Cmt"
+  digits: string; // e.g. "P.06" | "014" | "1.1.1" | "LN.1" | "C-b" | "Cmt"
   activeMode?: "main" | "tempo" | "sound" | "fx" | "keys" | null;
   caption: string;
 }
@@ -128,7 +128,7 @@ export interface AudioDemoSpec {
   label: string;
   bpm: number;
   swing?: number; // 50..75
-  /** 复用现有记谱文本交由 BrowserSynth / StudioTransport 播放，同步点亮左侧打击垫 */
+  /** Reuses existing notation text, played via BrowserSynth / StudioTransport, lighting the left-side pads in sync */
   notationText: string;
 }
 
@@ -143,7 +143,7 @@ export type VerificationRule =
   | { kind: "virtual_control_action"; controls: HardwareControlId[] };
 
 export interface StepOverlay {
-  /** 对应官方 Markdown 中 `## <stepNumber>.` 标题锚点或小节序号 */
+  /** Maps to the `## <stepNumber>.` heading anchor or section number in the official Markdown */
   stepAnchor: string;
   controlsOverride?: ControlHighlight[];
   screenPreview?: ScreenPreviewOverlay;
@@ -181,7 +181,7 @@ export interface TutorialDocument {
   children: GuideCatalogEntry[];
 }
 
-/** 唯一文档编译入口：整合 Stage 1–4 产出标准 TutorialDocument */
+/** Single document-compilation entry point: combines Stages 1–4 into a standard TutorialDocument */
 export function compileTutorialDocument(
   rawMarkdown: string,
   entry: GuideCatalogEntry,

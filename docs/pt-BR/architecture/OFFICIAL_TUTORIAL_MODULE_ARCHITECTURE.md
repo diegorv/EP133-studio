@@ -42,14 +42,14 @@ Com base nesses dois padrões, o motor de renderização do tutorial usa um pipe
 
 ```mermaid
 flowchart LR
-  RAW["只读源数据 (catalog.json + 89 篇 MD)"] --> S1["Stage 1: 文档标准化 (Markdown -> TutorialDocument IR)"]
-  S1 --> S2["Stage 2: 5 条原型判定规则 (自动选模板)"]
-  S2 --> S3["Stage 3: 键位与动词意图规则 (自动生成高亮)"]
-  S3 --> S4["Stage 4: 稀疏 Overlay 合并 (屏幕预览 / 示范 / 补课 / 校验)"]
-  S4 --> RENDER["统一 TutorialRenderer + useLearnStore"]
-  RENDER <-- "正向高亮 / 反向查章" --> HW["左侧 Ep133HardwareUnit + Ep133Screen"]
-  RENDER -- "触发示范" --> AUDIO["BrowserSynth / StudioTransport"]
-  VERIFY["VerifyEngine (realtimeBus / pads / device)"] -- "过关状态" --> RENDER
+  RAW["Dados-fonte somente leitura (catalog.json + 89 páginas MD)"] --> S1["Stage 1: normalização de documentos (Markdown -> TutorialDocument IR)"]
+  S1 --> S2["Stage 2: 5 regras de classificação de arquétipo (escolha automática de template)"]
+  S2 --> S3["Stage 3: regras de teclas e intenção de verbo (destaques gerados automaticamente)"]
+  S3 --> S4["Stage 4: merge de overlays esparsos (prévias de tela / demonstrações / reforços / verificação)"]
+  S4 --> RENDER["TutorialRenderer unificado + useLearnStore"]
+  RENDER <-- "destaque direto / busca reversa de capítulo" --> HW["Ep133HardwareUnit + Ep133Screen à esquerda"]
+  RENDER -- "disparar demonstração" --> AUDIO["BrowserSynth / StudioTransport"]
+  VERIFY["VerifyEngine (realtimeBus / pads / device)"] -- "status de conclusão" --> RENDER
 ```
 
 ### 2.1 Stage 1: normalização do documento (Markdown → IR `TutorialDocument`)
@@ -118,7 +118,7 @@ export interface ControlHighlight {
 export type PageArchetype = "hub" | "step-flow" | "table-ref" | "topic-cards" | "simple-note";
 
 export interface ScreenPreviewOverlay {
-  digits: string; // 例如 "P.06" | "014" | "1.1.1" | "LN.1" | "C-b" | "Cmt"
+  digits: string; // ex.: "P.06" | "014" | "1.1.1" | "LN.1" | "C-b" | "Cmt"
   activeMode?: "main" | "tempo" | "sound" | "fx" | "keys" | null;
   caption: string;
 }
@@ -128,7 +128,7 @@ export interface AudioDemoSpec {
   label: string;
   bpm: number;
   swing?: number; // 50..75
-  /** 复用现有记谱文本交由 BrowserSynth / StudioTransport 播放，同步点亮左侧打击垫 */
+  /** Reaproveita o texto de notação existente, tocado via BrowserSynth / StudioTransport, acendendo os pads à esquerda em sincronia */
   notationText: string;
 }
 
@@ -143,7 +143,7 @@ export type VerificationRule =
   | { kind: "virtual_control_action"; controls: HardwareControlId[] };
 
 export interface StepOverlay {
-  /** 对应官方 Markdown 中 `## <stepNumber>.` 标题锚点或小节序号 */
+  /** Corresponde à âncora de título `## <stepNumber>.` ou ao número da seção no Markdown oficial */
   stepAnchor: string;
   controlsOverride?: ControlHighlight[];
   screenPreview?: ScreenPreviewOverlay;
@@ -181,7 +181,7 @@ export interface TutorialDocument {
   children: GuideCatalogEntry[];
 }
 
-/** 唯一文档编译入口：整合 Stage 1–4 产出标准 TutorialDocument */
+/** Ponto de entrada único de compilação de documentos: combina os Stages 1–4 em um TutorialDocument padrão */
 export function compileTutorialDocument(
   rawMarkdown: string,
   entry: GuideCatalogEntry,
@@ -216,7 +216,7 @@ Com base nos arquivos já existentes no repositório, [`types.ts`](../../../apps
 | [`apps/studio/vite.config.ts`](../../../apps/studio/vite.config.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Monta o middleware de proxy somente leitura do guia local `/__local-guide/` para dev/preview (`catalog.json` / `doc` / `assets`) | Com proteção contra path traversal; não entra no pacote do build de produção |
 | [`apps/studio/src/domain/learn/types.ts`](../../../apps/studio/src/domain/learn/types.ts) & [`guide-client.ts`](../../../apps/studio/src/domain/learn/guide-client.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Define os tipos dos contratos centrais; oferece validação do catálogo local, reescrita das URLs relativas de imagens e busca assíncrona do manifesto/corpo | Contratos TypeScript puros e wrappers de fetch |
 | [`apps/studio/src/domain/learn/control-registry.ts`](../../../apps/studio/src/domain/learn/control-registry.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Mantém a tabela de aliases em chinês/inglês dos 40 controles físicos, o dicionário de intenção por verbo anterior e o mapa de busca reversa de capítulo `CONTROL_TO_CHAPTER_MAP` | Dados puros e funções de consulta, sem dependências de React / DOM |
-| [`apps/studio/src/domain/learn/compiler.ts`](../../../apps/studio/src/domain/learn/compiler.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Implementa `compileTutorialDocument` (divisão da IR no Stage 1 + classificação nos cinco arquétipos no Stage 2 + extração de destaques de controles no Stage 3 + merge do Overlay no Stage 4) | Aprovado em testes unitários com a biblioteca real completa de 89 documentos e na validação de 1,040 referências a imagens |
+| [`apps/studio/src/domain/learn/compiler.ts`](../../../apps/studio/src/domain/learn/compiler.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Implementa `compileTutorialDocument` (divisão da IR no Stage 1 + classificação nos cinco arquétipos no Stage 2 + extração de destaques de controles no Stage 3 + merge do Overlay no Stage 4) | Aprovado em testes unitários com a biblioteca real completa de 89 documentos e na validação de 1.040 referências a imagens |
 | [`apps/studio/src/domain/learn/chapter-overlays.ts`](../../../apps/studio/src/domain/learn/chapter-overlays.ts) | Concluído para `7.1` / `7.2` e capítulos `8–12` | Guarda os `ChapterOverlay` esparsos dos capítulos mais acessados (leituras da tela, teoria musical para iniciantes, demonstrações auditivas A/B, regras de `Verify`) | Apenas montagem declarativa de dados; todas as demonstrações são validadas por `parsePatternNotation` |
 | [`apps/studio/src/domain/learn/builtin-curriculum.ts`](../../../apps/studio/src/domain/learn/builtin-curriculum.ts) | Concluído (curso bilíngue original do P4) | Fornece, para deploys públicos/Vercel, o curso interativo original de 15 aulas em chinês e inglês (cobrindo os 5 arquétipos, os 40 controles físicos e a tabela MIDI de 48 teclas) | Escrito do zero; nenhuma referência aos textos e imagens oficiais locais em `docs/.local/` |
 | [`apps/studio/src/domain/learn/verify-engine.ts`](../../../apps/studio/src/domain/learn/verify-engine.ts) | Concluído (camada de dados pura, zero acoplamento com UI) | Fornece um avaliador de verificação headless e pontos de inscrição em `realtimeBus` / `usePadsStore` / `useDeviceStore` | Só se inscreve nos eventos quando a view `learn` está ativa e há passos aguardando verificação |

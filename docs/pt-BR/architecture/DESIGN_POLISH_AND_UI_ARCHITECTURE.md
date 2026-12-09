@@ -112,24 +112,24 @@ As animações estão hoje espalhadas em CSS escrito à mão, desconectadas da s
 
 ```mermaid
 flowchart TD
-    SDK["@ui-sdk/core + @ui-sdk/react (无头状态机 / A11y / 浮层 / 快捷键)"]
-    Motion["motion/react (弹簧物理动效 / layoutId / AnimatePresence)"]
+    SDK["@ui-sdk/core + @ui-sdk/react (máquinas de estado headless / A11y / overlays / atalhos)"]
+    Motion["motion/react (animações com física de mola / layoutId / AnimatePresence)"]
     TW["Tailwind CSS v4 + @ep133/ui/tokens.css"]
 
     SDK --> UI
     Motion --> UI
     TW --> UI
 
-    UI["@ep133/ui (唯一标准 UI 与仪器基础控件库)"]
-    HW["@ep133/hardware (唯一 EP-133 K.O. II 真机与物理交互组件)"]
+    UI["@ep133/ui (a única biblioteca padrão de UI e controles de instrumento)"]
+    HW["@ep133/hardware (os únicos componentes do hardware EP-133 K.O. II e de interação física)"]
 
     UI --> HW
     Motion --> HW
     TW --> HW
 
-    UI --> Studio["apps/studio (节拍 / 音色 / 编曲 / 设备工作台)"]
+    UI --> Studio["apps/studio (bancadas Beat / Sounds / Song / Device)"]
     HW --> Studio
-    UI --> Site["apps/site (官网 / 交互演示)"]
+    UI --> Site["apps/site (site oficial / demos interativas)"]
     HW --> Site
 ```
 

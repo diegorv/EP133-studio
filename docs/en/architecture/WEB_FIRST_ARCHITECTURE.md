@@ -67,39 +67,39 @@ Comparing three options: "rewrite the entire ~9,000-line Rust Core in pure TypeS
 
 ```mermaid
 flowchart TD
-  subgraph AGENT["外部 Agent 客户端"]
+  subgraph AGENT["External Agent clients"]
     CODEX["Codex / Claude Code / Cursor"]
   end
 
-  subgraph RELAY["Cloudflare 极薄中继 apps/mcp-relay"]
-    CFW["Worker 路由 (/mcp/:token · /ws/:token)"]
+  subgraph RELAY["Cloudflare ultra-thin relay apps/mcp-relay"]
+    CFW["Worker routes (/mcp/:token · /ws/:token)"]
     DO["Durable Object (McpRelayRoom · WebSocket Hibernation)"]
     CFW --> DO
   end
 
-  subgraph UI["唯一前端工作台 apps/studio (React 19 + TS)"]
+  subgraph UI["Single frontend workbench apps/studio (React 19 + TS)"]
     VIEWS["Beat / Song / Sounds / Device / RemoteMcpDrawer"]
     STORE["Zustand Stores (studio / editor / sample-bank / remote-mcp)"]
-    PORT["StudioTransport 契约接口"]
+    PORT["StudioTransport contract interface"]
     VIEWS --> STORE --> PORT
   end
 
-  subgraph WEB["纯网页运行时 BrowserTransport (唯一官方交付端)"]
+  subgraph WEB["Pure web runtime BrowserTransport (sole official delivery target)"]
     WORKER["Web Worker + koii-wasm"]
-    SYNTH["BrowserSynth + 222 CC0/MIT 采样库"]
-    WEBMIDI["Web MIDI API + 80ms Lookahead 调度"]
-    STORAGE_WEB["OPFS 缓存 + localStorage + 工作区/.pak 导入导出"]
-    CAPTURE["AudioCapture (麦克风 / 标签页内录 / 文件拖入)"]
-    PORT -- "唯一运行入口 (main.tsx)" --> WORKER
+    SYNTH["BrowserSynth + 222 CC0/MIT sample library"]
+    WEBMIDI["Web MIDI API + 80ms lookahead scheduling"]
+    STORAGE_WEB["OPFS cache + localStorage + workspace/.pak import/export"]
+    CAPTURE["AudioCapture (microphone / tab audio capture / file drop)"]
+    PORT -- "sole runtime entry point (main.tsx)" --> WORKER
     PORT --> SYNTH
     WORKER <--> WEBMIDI
     WORKER --> STORAGE_WEB
     WORKER --> CAPTURE
   end
 
-  subgraph CORE["共享 Rust Core (~9,000 LOC)"]
+  subgraph CORE["Shared Rust Core (~9,000 LOC)"]
     N["koii-notation"]
-    S["koii-studio (--no-default-features: 纯计算 + 内存曲库)"]
+    S["koii-studio (--no-default-features: pure computation + in-memory song library)"]
     D["koii-device::protocol & wav (--no-default-features: Sans-IO + WAV)"]
   end
 

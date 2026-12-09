@@ -20,34 +20,34 @@ Hoje existem três declarações `@theme` conflitantes: `packages/ui/src/tokens.
 
 ```css
 @theme {
-  /* 工作台环境与纸张层级 */
+  /* Ambiente da bancada e camadas de papel */
   --color-ground: #e6e3dc;
   --color-ground-dot: rgba(35, 31, 32, 0.11);
   --color-paper: #f8f7f3;
   --color-paper-2: #ecebe5;
   --color-paper-3: #d9d7cf;
 
-  /* EP-133 硬件机身与表面 */
-  --color-te-chassis: #e4e3df;       /* 上半部暖白哑光面板 */
-  --color-te-deck: #a8aaa9;          /* 下半部喷砂中灰操控面板（1:1 还原真机） */
-  --color-te-plate: #f1f2f2;         /* 指南/Sample Tool 浅灰底 */
-  --color-te-line-soft: #d1d3d4;     /* 工程细分隔线 */
+  /* Chassi e superfícies do hardware EP-133 */
+  --color-te-chassis: #e4e3df;       /* painel superior branco quente fosco */
+  --color-te-deck: #a8aaa9;          /* painel de controle inferior cinza-médio jateado (1:1 com o hardware) */
+  --color-te-plate: #f1f2f2;         /* fundo cinza-claro de guias/Sample Tool */
+  --color-te-line-soft: #d1d3d4;     /* linha divisória técnica fina */
   --color-te-grey: #989fa5;
   --color-te-grey-dark: #818e95;
   --color-te-ink: #231f20;
   --color-te-ink-2: #4a4950;
   --color-te-muted: #75737b;
-  --color-te-pad: #221f1f;           /* 炭黑打击垫 */
+  --color-te-pad: #221f1f;           /* pads preto-carvão */
   --color-te-pad-text: #ebe8de;
 
-  /* TE 信号色（克制使用，只留给核心激活与硬件特征） */
+  /* cores de sinal TE (uso contido: só para estados ativos principais e elementos do hardware) */
   --color-te-orange: #f05a24;
   --color-te-orange-hot: #f15a22;
   --color-te-orange-soft: #ffd8c7;
   --color-te-blue: #5394b5;
   --color-te-red: #e52817;
 
-  /* 段码屏（LCD） */
+  /* display de segmentos (LCD) */
   --color-te-screen: #050506;
   --color-te-screen-text: #ffffff;
   --color-te-screen-orange: #f05424;
@@ -55,16 +55,16 @@ Hoje existem três declarações `@theme` conflitantes: `packages/ui/src/tokens.
   --color-te-screen-magenta: #bc487d;
   --color-te-screen-sand: #dda574;
 
-  /* 语义状态色 */
+  /* cores semânticas de status */
   --color-good: #3fa96b;
   --color-warn: #efb02e;
 
-  /* 字体栈（保留完整中文与等宽数字支持） */
+  /* pilha de fontes (mantém suporte completo a chinês e a números tabulares) */
   --font-num: "DIN Alternate", "Bahnschrift", "D-DIN", "Barlow Semi Condensed", "Arial Narrow", sans-serif;
   --font-sans: "Helvetica Neue", Helvetica, "PingFang SC", "Noto Sans SC", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* 精密仪器阴影（淘汰 5px 5px 0 粗硬阴影） */
+  /* sombras de instrumento de precisão (substituem a sombra dura e pesada de 5px 5px 0) */
   --shadow-te: 0 1px 2px rgba(24, 22, 20, 0.05), 0 14px 32px -18px rgba(24, 22, 20, 0.16);
   --shadow-te-sm: 0 1px 2px rgba(24, 22, 20, 0.05), 0 6px 16px -12px rgba(24, 22, 20, 0.12);
   --shadow-te-key: 0 1.5px 0 rgba(35, 31, 32, 0.28);
@@ -140,9 +140,9 @@ Hoje `packages/ui` exporta apenas 14 componentes, mas `@ui-sdk/react@0.1.0-beta.
 | `apps/studio/src/components/device/OfficialArchiveReviewCard.tsx` | `<input type="file">` cru na linha 114 | Substituir por `@ep133/ui/file-input` `<FileInput />` |
 | `apps/studio/src/components/shell/use-global-shortcuts.ts` | `window.addEventListener("keydown")` + `isEditableTarget` escritos à mão | Migrar para `@ep133/ui/shortcuts` |
 | `apps/studio/src/components/sounds/use-confirm-action.ts` | Segunda confirmação com timer escrita à mão | Gravações perigosas no hardware passam a usar `@ep133/ui/dialog` (`AlertDialog`) de forma unificada; onde o modo de confirmação leve for mantido, ele é encapsulado apenas como estado visual |
-| `apps/studio/src/components/beat/Ep133Unit.tsx` & `apps/site/src/components/HeroEp133Unit.tsx` | Dois componentes paralelos de aparelho real com 1,100 linhas cada + muitos `<button>` crus | Unificar em `@ep133/hardware` `<Ep133Unit />`, com as teclas físicas usando de forma unificada `<Ep133Keycap />` / `<Ep133Pad />` |
+| `apps/studio/src/components/beat/Ep133Unit.tsx` & `apps/site/src/components/HeroEp133Unit.tsx` | Dois componentes paralelos de aparelho real com 1.100 linhas cada + muitos `<button>` crus | Unificar em `@ep133/hardware` `<Ep133Unit />`, com as teclas físicas usando de forma unificada `<Ep133Keycap />` / `<Ep133Pad />` |
 
-### 3.2 Lista de aposentadoria de arquivos CSS legados e migração para Tailwind v4 (2,640 linhas → ponto de entrada mínimo)
+### 3.2 Lista de aposentadoria de arquivos CSS legados e migração para Tailwind v4 (2.640 linhas → ponto de entrada mínimo)
 
 | Arquivo CSS original | Linhas | Destino |
 | :--- | :---: | :--- |
@@ -163,7 +163,7 @@ Adotar `motion` de forma unificada em `packages/ui`, `packages/hardware`, `apps/
 ### 4.1 Presets de animação unificados (`@ep133/ui/motion`)
 
 ```ts
-// packages/ui/src/motion.ts 规划导出
+// exportações planejadas de packages/ui/src/motion.ts
 export { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 export const SPRING_KEYCAP = {

@@ -20,34 +20,34 @@ There are currently three conflicting `@theme` declarations: `packages/ui/src/to
 
 ```css
 @theme {
-  /* 工作台环境与纸张层级 */
+  /* Workbench environment and paper layers */
   --color-ground: #e6e3dc;
   --color-ground-dot: rgba(35, 31, 32, 0.11);
   --color-paper: #f8f7f3;
   --color-paper-2: #ecebe5;
   --color-paper-3: #d9d7cf;
 
-  /* EP-133 硬件机身与表面 */
-  --color-te-chassis: #e4e3df;       /* 上半部暖白哑光面板 */
-  --color-te-deck: #a8aaa9;          /* 下半部喷砂中灰操控面板（1:1 还原真机） */
-  --color-te-plate: #f1f2f2;         /* 指南/Sample Tool 浅灰底 */
-  --color-te-line-soft: #d1d3d4;     /* 工程细分隔线 */
+  /* EP-133 hardware chassis and surfaces */
+  --color-te-chassis: #e4e3df;       /* upper warm-white matte panel */
+  --color-te-deck: #a8aaa9;          /* lower sandblasted mid-gray control deck (1:1 with the hardware) */
+  --color-te-plate: #f1f2f2;         /* light-gray base for guides/Sample Tool */
+  --color-te-line-soft: #d1d3d4;     /* fine engineering divider line */
   --color-te-grey: #989fa5;
   --color-te-grey-dark: #818e95;
   --color-te-ink: #231f20;
   --color-te-ink-2: #4a4950;
   --color-te-muted: #75737b;
-  --color-te-pad: #221f1f;           /* 炭黑打击垫 */
+  --color-te-pad: #221f1f;           /* charcoal-black pads */
   --color-te-pad-text: #ebe8de;
 
-  /* TE 信号色（克制使用，只留给核心激活与硬件特征） */
+  /* TE signal colors (use sparingly: only for core active states and hardware features) */
   --color-te-orange: #f05a24;
   --color-te-orange-hot: #f15a22;
   --color-te-orange-soft: #ffd8c7;
   --color-te-blue: #5394b5;
   --color-te-red: #e52817;
 
-  /* 段码屏（LCD） */
+  /* segment display (LCD) */
   --color-te-screen: #050506;
   --color-te-screen-text: #ffffff;
   --color-te-screen-orange: #f05424;
@@ -55,16 +55,16 @@ There are currently three conflicting `@theme` declarations: `packages/ui/src/to
   --color-te-screen-magenta: #bc487d;
   --color-te-screen-sand: #dda574;
 
-  /* 语义状态色 */
+  /* semantic status colors */
   --color-good: #3fa96b;
   --color-warn: #efb02e;
 
-  /* 字体栈（保留完整中文与等宽数字支持） */
+  /* font stack (keeps full Chinese and tabular-number support) */
   --font-num: "DIN Alternate", "Bahnschrift", "D-DIN", "Barlow Semi Condensed", "Arial Narrow", sans-serif;
   --font-sans: "Helvetica Neue", Helvetica, "PingFang SC", "Noto Sans SC", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* 精密仪器阴影（淘汰 5px 5px 0 粗硬阴影） */
+  /* precision-instrument shadows (replace the heavy 5px 5px 0 hard shadow) */
   --shadow-te: 0 1px 2px rgba(24, 22, 20, 0.05), 0 14px 32px -18px rgba(24, 22, 20, 0.16);
   --shadow-te-sm: 0 1px 2px rgba(24, 22, 20, 0.05), 0 6px 16px -12px rgba(24, 22, 20, 0.12);
   --shadow-te-key: 0 1.5px 0 rgba(35, 31, 32, 0.28);
@@ -163,7 +163,7 @@ Introduce `motion` uniformly across `packages/ui`, `packages/hardware`, `apps/st
 ### 4.1 Unified animation presets (`@ep133/ui/motion`)
 
 ```ts
-// packages/ui/src/motion.ts 规划导出
+// packages/ui/src/motion.ts planned exports
 export { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 export const SPRING_KEYCAP = {

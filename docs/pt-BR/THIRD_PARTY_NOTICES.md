@@ -10,7 +10,7 @@ O código próprio do **EP-133 Studio** está sob a licença MIT em [LICENSE](..
 
 O **EP-133 Studio** evoluiu a partir de [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
 (`koii studio`), incluindo a arquitetura original do servidor MCP, o parser compacto de notação de bateria/melodia,
-a integração SysEx com o hardware e o engine de síntese de som em 46.875 kHz, sob a licença MIT:
+a integração SysEx com o hardware e o engine de síntese de som em 46,875 kHz, sob a licença MIT:
 
 ```
 MIT License
@@ -130,9 +130,9 @@ do visualiser é desenhado em CSS para corresponder ao layout do hardware.
 
 A biblioteca embutida de mais de 220 samples do simulador no navegador, em `apps/studio/public/samples/cc0/`,
 combina bibliotecas de samples **CC0 1.0 Universal (Public Domain)** com presets renderizados pelo
-engine de síntese `koii-studio` de 46.875 kHz, deste próprio projeto e sob licença MIT:
+engine de síntese `koii-studio` de 46,875 kHz, deste próprio projeto e sob licença MIT:
 
 - **Virtuosity Drums** ([sfzinstruments/virtuosity_drums](https://github.com/sfzinstruments/virtuosity_drums)) — kits de bateria acústicos/lo-fi/overhead/room e percussão de estúdio (`CC0-1.0`).
 - **VCSL — Versilian Community Sample Library** ([sgossner/VCSL](https://github.com/sgossner/VCSL)) — percussão orquestral e world, teclados FM Yamaha TX81Z, pianos, órgãos, cravos, harpas, cordas, madeiras e efeitos sonoros (`CC0-1.0`).
 - **Karoryfer Meatbass** ([sfzinstruments/karoryfer.meatbass](https://github.com/sfzinstruments/karoryfer.meatbass)) — contrabaixo acústico em pizzicato e arco (`CC0-1.0`).
-- **koii-studio Synth Presets** (`crates/koii-studio/assets/sound-presets.json`) — 33 presets de sintetizador eletrônico 808/909/FM/analógico renderizados pelo engine embutido de 46.875 kHz (`MIT`).
+- **koii-studio Synth Presets** (`crates/koii-studio/assets/sound-presets.json`) — 33 presets de sintetizador eletrônico 808/909/FM/analógico renderizados pelo engine embutido de 46,875 kHz (`MIT`).

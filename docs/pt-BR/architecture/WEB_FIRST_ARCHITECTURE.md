@@ -14,7 +14,7 @@ O EP-133 Studio é voltado para o Teenage Engineering EP-133 K.O. II (e para a f
 
 1. **Fase 1 (funcionalidades básicas: um companheiro de dispositivo completo só no navegador e uma bancada sem hardware)**
    - Uso imediato sem hardware: inclui 222 samples licenciados como CC0-1.0 / MIT e 5 kits de 48 pads, com programação de batidas, audição, mixagem M/S e exportação para MIDI / MusicXML direto no navegador.
-   - Colaboração com o hardware real: pela Chrome Web MIDI API, você navega pelos 999 slots de sample, grava samples a partir de áudio local ou de uma aba do navegador / microfone em WAV 46,875 Hz 16-bit, arrasta e solta para atribuir a pads e faz backup e **restauração** do dispositivo inteiro ou de um projeto (com compatibilidade com `.pak` / `.ppak`).
+   - Colaboração com o hardware real: pela Chrome Web MIDI API, você navega pelos 999 slots de sample, grava samples a partir de áudio local ou de uma aba do navegador / microfone em WAV 46.875 Hz 16-bit, arrasta e solta para atribuir a pads e faz backup e **restauração** do dispositivo inteiro ou de um projeto (com compatibilidade com `.pak` / `.ppak`).
 2. **Fase 2 (experiência central: ensino interativo e assistente de IA)**
    - Incorporar um tutorial sistemático diretamente numa bancada de hardware interativa 1:1: sincronização bidirecional de teclas físicas / seleção de grupo / seleção de pad, validação automática de cada passo e um coach de IA embutido na web (BYOK) que chama o conjunto de ferramentas diretamente para ajudar a programar batidas, configurar canais e explicar teoria musical (posicionado como coach interativo e assistente do dispositivo, e não como "IA que escreve a música para você com um clique").
 3. **Fase 3 (compartilhamento leve, sem o peso de operação nem de direitos autorais)**
@@ -31,7 +31,7 @@ O EP-133 Studio é voltado para o Teenage Engineering EP-133 K.O. II (e para a f
 | `crates/koii-notation` | Parsing de notação, expansão, geração de Score, exportação para MIDI / MusicXML | Zero dependências de SO; totalmente compilado para WASM |
 | `crates/koii-studio` | `synth/` (síntese com 7 engines + análise FFT + reamostragem), `kit`, `variation`, `design` e `library`; feature gating de `fs` concluído | Computação pura e biblioteca em memória totalmente compiladas para WASM |
 | `crates/koii-device` | Protocolo SysEx proprietário do EP-133, codificação/decodificação de WAV, backup incremental; feature gating de `native` e separação Sans-IO de `protocol.rs` / `wav.rs` concluídos | `protocol.rs` e `wav.rs` compilados para WASM e acionados pelo lado só-navegador |
-| `crates/koii-wasm` | Exporta notação, síntese, a máquina de estados do protocolo e a codificação de WAV para o Web Worker; compilado automaticamente no CI (gera `koii_wasm_bg.wasm`, cerca de 3.14 MB / gzip 1.00 MB) | Atualizado junto com o build de navegador de `apps/studio`, com foco em controlar o tamanho do bundle e o custo de inicialização do Worker |
+| `crates/koii-wasm` | Exporta notação, síntese, a máquina de estados do protocolo e a codificação de WAV para o Web Worker; compilado automaticamente no CI (gera `koii_wasm_bg.wasm`, cerca de 3,14 MB / gzip 1,00 MB) | Atualizado junto com o build de navegador de `apps/studio`, com foco em controlar o tamanho do bundle e o custo de inicialização do Worker |
 | `apps/studio` | Bancada de viewport inteiro com quatro views em React 19 + TS + Tailwind v4 + Zustand v5; `StudioTransport` abstraído; inclui `BrowserSynth`, `public/samples/cc0/` (222 samples / 5 kits) e a ponte WebSocket `RemoteMcpDrawer` | **A única bancada de frontend e o entregável oficial**; concentra a operação manual na web, o coach de IA embutido e os comandos de Agents externos via Remote MCP |
 | `apps/mcp-relay` | Relay de Remote MCP ultrafino com Cloudflare Workers + Durable Objects (SQLite + WebSocket Hibernation); expõe Streamable HTTP `/mcp/:token` e encaminha 35 chamadas de ferramentas da bancada e do hardware por `/ws/:token` | **Relay oficial para acesso de Agents externos**; zero instalação local, integração em tempo real entre a UI web e um EP-133 via USB |
 | `packages/*` | `@ep133/core`, `@ep133/hardware`, `@ep133/ui` e o workspace de componentes `storybook` | Base compartilhada de UI / painel de hardware para o site, a bancada e os tutoriais |
@@ -40,9 +40,9 @@ O EP-133 Studio é voltado para o Teenage Engineering EP-133 K.O. II (e para a f
 
 ### 2.2 Por que Rust Core → WASM em vez de reescrever tudo em TS puro?
 
-Comparando três abordagens: "reescrever todo o Rust Core de cerca de 9,000 linhas em TypeScript puro", "usar WASM só para DSP e escrever o protocolo à parte em TS" e "compilar o Rust Core para WASM + um único frontend em TS":
+Comparando três abordagens: "reescrever todo o Rust Core de cerca de 9.000 linhas em TypeScript puro", "usar WASM só para DSP e escrever o protocolo à parte em TS" e "compilar o Rust Core para WASM + um único frontend em TS":
 
-1. **Fonte única da verdade, evitando que o protocolo binário e o DSP se dividam em duas implementações**: as 7 engines de síntese, a análise espectral por FFT, a reamostragem para `46,875 Hz`, o empacotamento SysEx de 7 bits, a verificação CRC-32 e a codificação/decodificação de `.pak` são lógicas fortemente dependentes de ordem de bytes e de precisão numérica. Manter a computação central em Rust evita que o lado do navegador e as ferramentas MCP locais mantenham cada um seu próprio parser e acabem com comportamentos inconsistentes.
+1. **Fonte única da verdade, evitando que o protocolo binário e o DSP se dividam em duas implementações**: as 7 engines de síntese, a análise espectral por FFT, a reamostragem para `46.875 Hz`, o empacotamento SysEx de 7 bits, a verificação CRC-32 e a codificação/decodificação de `.pak` são lógicas fortemente dependentes de ordem de bytes e de precisão numérica. Manter a computação central em Rust evita que o lado do navegador e as ferramentas MCP locais mantenham cada um seu próprio parser e acabem com comportamentos inconsistentes.
 2. **O WASM roda em segundo plano num Worker e não afeta a interação da primeira tela**: o `koii_wasm_bg.wasm` compilado atualmente tem `3.14 MB` (`1.00 MB` após gzip) e roda dentro de uma thread de Web Worker. Junto com a reprodução de samples via Web Audio do `BrowserSynth`, a thread principal da UI não fica bloqueada por DSP pesado nem por parsing.
 3. **O navegador mantém só uma camada ultrafina de adaptação ao host web**: envio/recebimento Web MIDI, pré-agendamento com timestamps de hardware, o cache incremental de 128 MB no OPFS e a captura de aba/microfone via `AudioWorklet` são cola de I/O pura, mais direta de escrever em TypeScript; toda a computação central e a máquina de estados do protocolo ficam no Worker WASM.
 4. **Manter fronteiras claras sem arcar com o custo de um app desktop**: depois que o `StudioTransport` separa transporte de computação, o projeto só precisa manter a versão web online nesta fase. Se um dia houver necessidade real de captura de áudio no nível do sistema ou de uma distribuição desktop independente, ainda é possível acoplar um shell de execução local sem mexer na lógica central.
@@ -56,7 +56,7 @@ Comparando três abordagens: "reescrever todo o Rust Core de cerca de 9,000 linh
 | **Programação de batidas e audição de kits sem hardware, pronta para uso** | `public/samples/cc0/` guarda 222 samples CC0-1.0 / MIT (`3.71 MB` no total) e 5 presets de 48 pads; o `BrowserSynth` carrega `catalog.json` sob demanda com base em `BASE_URL` e pré-aquece a decodificação por kit, com mapeamento de altura por pad, silenciamento mutuamente exclusivo do OpenHat (Choke) e síntese procedural como fallback | Os samples são carregados sob demanda para o kit e o pad selecionados, evitando baixar todo o áudio de uma vez na primeira tela; offline ou se a requisição falhar, volta automaticamente para a síntese procedural de formas de onda |
 | **Gerenciamento dos 999 slots / upload / exclusão e edição / atribuição a pads** | `navigator.requestMIDIAccess({ sysex: true })` + a máquina de estados Sans-IO `koii-device::protocol` | Incompatível com o Safari (um aviso no topo da interface pede explicitamente para trocar para Chrome / Edge / Arc); abas da mesma origem usam Web Locks para manter a sessão do dispositivo em exclusividade, e o `BroadcastChannel` avisa o estado de ocupação. O usuário é orientado a fechar o Sample Tool oficial da TE e outros clientes do dispositivo |
 | **Persistência de dados no navegador e prevenção de perda (backup do dispositivo + estado de criação)** | Lado do dispositivo: o **OPFS** do navegador armazena um cache incremental de slots de 128 MB e snapshots de projeto, e a **File System Access API** exporta/lê arquivos `.pak`/`.ppak` locais.<br>Lado da criação: Pattern, troca de Kit e mapeamentos personalizados de sons dos pads ficam temporariamente no `localStorage` | Limpar os dados do site no navegador apaga o OPFS e o `localStorage`. O M4 vai adicionar **exportação/importação do workspace com um clique** (incluindo o texto do Pattern e a configuração de mapeamento dos pads) e vai sugerir ao usuário baixar um arquivo local antes do backup |
-| **Gravar áudio local e som do computador como WAV** | Decodificação de áudio local arrastado + gravação por microfone/interface de áudio USB + captura interna do áudio de abas do navegador com `getDisplayMedia({ audio: true })` → reamostragem via `AudioWorklet` / `koii-device::wav` para PCM 46,875 Hz 16-bit | No macOS o navegador não consegue capturar silenciosamente a mixagem do sistema de qualquer app desktop que não seja o navegador; a interface explica isso e orienta "use a captura de áudio da aba (YouTube / Bilibili / BeepBox) ou faça o retorno por cabo de áudio/USB Audio" |
+| **Gravar áudio local e som do computador como WAV** | Decodificação de áudio local arrastado + gravação por microfone/interface de áudio USB + captura interna do áudio de abas do navegador com `getDisplayMedia({ audio: true })` → reamostragem via `AudioWorklet` / `koii-device::wav` para PCM 46.875 Hz 16-bit | No macOS o navegador não consegue capturar silenciosamente a mixagem do sistema de qualquer app desktop que não seja o navegador; a interface explica isso e orienta "use a captura de áudio da aba (YouTube / Bilibili / BeepBox) ou faça o retorno por cabo de áudio/USB Audio" |
 | **Reprodução de sequências MIDI com baixo jitter** | O Worker gera lotes de notas; a página mantém a porta MIDI e chama `MIDIOutput.send(bytes, timestamp)` no clock principal, com uma fila de pré-agendamento de 80 ms e limpeza no panic | É preciso medir separadamente em primeiro plano, ao alternar para segundo plano e se sobram notas presas após um panic; quando a página congela, tratar como pausa e retomada |
 | **Coach de IA / arranjo embutido na web** | BYOK no frontend conectando direto ao modelo + Tool Calling, com semântica de ferramentas isomórfica ao conjunto de ferramentas MCP existente | Não precisa de relay próprio na nuvem; custo zero de manutenção de estado no servidor |
 | **Controle por Agents externos (Codex / Claude Code / Cursor)** | Cloudflare Workers + Durable Objects (`apps/mcp-relay`) expõem Remote MCP via Streamable HTTP (`/mcp/:token`) e encaminham as chamadas de ferramentas por WebSocket (`/ws/:token`) para o `BrowserStudioTransport` do navegador aberto, controlando a UI e o hardware USB em tempo real | Zero instalação de binário local; o clock de tempo e a síntese ficam locais no navegador, sem jitter da nuvem. Exige manter a aba do Chrome aberta; permite redefinir com um clique o Token de alta entropia e tem uma chave de segurança "Permitir gravação no hardware" |
@@ -67,39 +67,39 @@ Comparando três abordagens: "reescrever todo o Rust Core de cerca de 9,000 linh
 
 ```mermaid
 flowchart TD
-  subgraph AGENT["外部 Agent 客户端"]
+  subgraph AGENT["Clientes de agentes externos"]
     CODEX["Codex / Claude Code / Cursor"]
   end
 
-  subgraph RELAY["Cloudflare 极薄中继 apps/mcp-relay"]
-    CFW["Worker 路由 (/mcp/:token · /ws/:token)"]
+  subgraph RELAY["Cloudflare relay ultrafino apps/mcp-relay"]
+    CFW["Rotas do Worker (/mcp/:token · /ws/:token)"]
     DO["Durable Object (McpRelayRoom · WebSocket Hibernation)"]
     CFW --> DO
   end
 
-  subgraph UI["唯一前端工作台 apps/studio (React 19 + TS)"]
+  subgraph UI["Bancada front-end única apps/studio (React 19 + TS)"]
     VIEWS["Beat / Song / Sounds / Device / RemoteMcpDrawer"]
     STORE["Zustand Stores (studio / editor / sample-bank / remote-mcp)"]
-    PORT["StudioTransport 契约接口"]
+    PORT["Interface de contrato StudioTransport"]
     VIEWS --> STORE --> PORT
   end
 
-  subgraph WEB["纯网页运行时 BrowserTransport (唯一官方交付端)"]
+  subgraph WEB["Runtime web puro BrowserTransport (único alvo oficial de entrega)"]
     WORKER["Web Worker + koii-wasm"]
-    SYNTH["BrowserSynth + 222 CC0/MIT 采样库"]
-    WEBMIDI["Web MIDI API + 80ms Lookahead 调度"]
-    STORAGE_WEB["OPFS 缓存 + localStorage + 工作区/.pak 导入导出"]
-    CAPTURE["AudioCapture (麦克风 / 标签页内录 / 文件拖入)"]
-    PORT -- "唯一运行入口 (main.tsx)" --> WORKER
+    SYNTH["BrowserSynth + biblioteca de 222 samples CC0/MIT"]
+    WEBMIDI["Web MIDI API + agendamento com lookahead de 80ms"]
+    STORAGE_WEB["Cache OPFS + localStorage + importação/exportação de workspace/.pak"]
+    CAPTURE["AudioCapture (microfone / captura de áudio da aba / arrastar arquivo)"]
+    PORT -- "único ponto de entrada (main.tsx)" --> WORKER
     PORT --> SYNTH
     WORKER <--> WEBMIDI
     WORKER --> STORAGE_WEB
     WORKER --> CAPTURE
   end
 
-  subgraph CORE["共享 Rust Core (~9,000 LOC)"]
+  subgraph CORE["Rust Core compartilhado (~9.000 LOC)"]
     N["koii-notation"]
-    S["koii-studio (--no-default-features: 纯计算 + 内存曲库)"]
+    S["koii-studio (--no-default-features: computação pura + biblioteca de músicas em memória)"]
     D["koii-device::protocol & wav (--no-default-features: Sans-IO + WAV)"]
   end
 
