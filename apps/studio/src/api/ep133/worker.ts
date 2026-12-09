@@ -21,6 +21,7 @@ import {
   file_play_sample,
   file_preflight_frame,
   file_projects_node,
+  file_sample_wav,
   file_timeout_ms,
   file_write_preflight_ms,
   default as init,
@@ -46,7 +47,10 @@ const wasm = init().then(() => new FileProtocol());
 function notify(message: WorkerMessage) {
   if (message.type === "send") {
     scope.postMessage(message, [message.bytes.buffer]);
-  } else if (message.type === "done" && message.result.kind === "render") {
+  } else if (
+    message.type === "done" &&
+    (message.result.kind === "render" || message.result.kind === "read-sample")
+  ) {
     scope.postMessage(message, [message.result.wav.buffer]);
   } else if (message.type === "done" && message.result.kind === "capture-backup") {
     scope.postMessage(message, [message.result.archive.buffer]);
@@ -378,6 +382,18 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     return { kind: "open-project", project, previous };
   }
   const nodes = await listSounds(protocol, signal);
+
+  if (job.kind === "read-sample") {
+    const { slot } = job;
+    const node = nodes.find(({ id }) => id === slot);
+    if (!node) throw new Error(`Slot ${slot} does not contain a sample`);
+    const metadata = await metadataFor(protocol, slot, signal);
+    progress(`Reading ${node.bytes} PCM bytes from slot ${slot}`);
+    const pcm = await readFile(protocol, slot, node.bytes, signal);
+    const wav = file_sample_wav(slot, node.bytes, JSON.stringify(metadata), pcm);
+    const name = typeof metadata.name === "string" && metadata.name ? metadata.name : node.name;
+    return { kind: "read-sample", name, wav: new Uint8Array(wav) };
+  }
 
   if (job.kind === "directory") {
     const sounds = await describeSounds(protocol, nodes, job.metadata, signal);

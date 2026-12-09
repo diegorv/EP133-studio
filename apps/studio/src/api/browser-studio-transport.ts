@@ -6,6 +6,7 @@ import type { DevicePad, JobResult, Sound } from "./ep133/messages";
 import {
   CommandError,
   type CommandError as CommandErrorType,
+  type SampleReadOptions,
   type ScoreFormat,
   type StudioTransport,
 } from "./transport";
@@ -192,6 +193,10 @@ export interface HardwareDeviceTransport {
     settings: Record<string, unknown>,
     onProgress: (message: string, bytes?: { done: number; total: number }) => void,
   ): Promise<Extract<JobResult, { kind: "upload" }>>;
+  readSample(
+    slot: number,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "read-sample" }>>;
 }
 
 export interface BrowserStudioOptions {
@@ -1928,8 +1933,24 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
       }
     },
 
-    async fetchSampleWav(slot: number) {
-      throw new CommandError(`Sample slot ${slot} preview download requires the local desktop server.`);
+    async fetchSampleWav(slot: number, { signal }: SampleReadOptions = {}) {
+      const hw = activeHardware();
+      if (!hw) throw new CommandError("Connect an EP-133 over USB to read samples from it.");
+      if (!Number.isInteger(slot) || slot < 1 || slot > 999) {
+        throw new CommandError("Choose a sample slot from 1 to 999");
+      }
+      signal?.throwIfAborted();
+      const { name, wav } = await enqueueHardware(hw, () => {
+        // A preview the library stopped waiting for is dropped before it reaches the device;
+        // a read already running finishes, because the worker can only abort by ending the session.
+        signal?.throwIfAborted();
+        return hw.readSample(slot, () => {});
+      });
+      const stem = Array.from(`${String(slot).padStart(3, "0")} ${name}`)
+        .slice(0, 60)
+        .map((ch) => (/[\p{L}\p{N}_-]/u.test(ch) ? ch : "_"))
+        .join("");
+      return { bytes: wav.buffer, filename: `${stem}.wav`, mime: "audio/wav" };
     },
   };
 }

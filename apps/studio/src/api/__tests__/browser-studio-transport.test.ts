@@ -63,6 +63,11 @@ function fakeHardware(overrides: Partial<HardwareDeviceTransport> = {}): Hardwar
         metadata: { channels, samplerate: 46875, "sound.playmode": "oneshot" },
       },
     })),
+    readSample: vi.fn(async () => ({
+      kind: "read-sample" as const,
+      name: "VOX_LFREAQ vocal",
+      wav: new Uint8Array([82, 73, 70, 70]),
+    })),
     ...overrides,
   };
 }
@@ -514,6 +519,7 @@ describe("BrowserStudioTransport", () => {
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
+      readSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -607,6 +613,7 @@ describe("BrowserStudioTransport", () => {
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
+      readSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -743,6 +750,7 @@ describe("BrowserStudioTransport", () => {
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
+      readSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -820,6 +828,7 @@ describe("BrowserStudioTransport", () => {
       }),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
+      readSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -948,6 +957,47 @@ describe("BrowserStudioTransport", () => {
       }),
     ).rejects.toThrow("settings must be an object");
     expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
+  });
+
+  it("downloads a sample slot as WAV over USB and skips reads aborted while queued", async () => {
+    let release: (() => void) | undefined;
+    const hw = fakeHardware({
+      playSample: vi.fn(async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { kind: "play-sample" as const };
+      }),
+    });
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    await expect(transport.fetchSampleWav(146)).rejects.toThrow(
+      "Connect an EP-133 over USB to read samples from it.",
+    );
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+
+    const asset = await transport.fetchSampleWav(146);
+    expect(hw.readSample).toHaveBeenCalledWith(146, expect.any(Function));
+    expect(asset).toEqual({
+      bytes: new Uint8Array([82, 73, 70, 70]).buffer,
+      filename: "146_VOX_LFREAQ_vocal.wav",
+      mime: "audio/wav",
+    });
+    await expect(transport.fetchSampleWav(0)).rejects.toThrow("Choose a sample slot from 1 to 999");
+
+    const playing = transport.command("play_sample", { slot: 1 });
+    const preview = new AbortController();
+    const queued = transport.fetchSampleWav(147, { preview: true, signal: preview.signal });
+    preview.abort();
+    const skipped = expect(queued).rejects.toThrow(expect.objectContaining({ name: "AbortError" }));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    release?.();
+    await playing;
+    await skipped;
+    expect(hw.readSample).toHaveBeenCalledTimes(1);
   });
 
   it("reports how many PCM bytes an upload has written", async () => {

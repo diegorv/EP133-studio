@@ -98,6 +98,18 @@ impl Sound {
         }
         Ok(())
     }
+
+    /// The sound as a WAV file, once the PCM read from the device matches its size and CRC-32.
+    pub fn wav(&self, pcm: &[u8]) -> Result<Vec<u8>, DeviceError> {
+        if pcm.len() != self.bytes as usize {
+            return Err(error(format!(
+                "slot {} arrived incomplete; try again",
+                self.slot
+            )));
+        }
+        self.verify(pcm)?;
+        crate::wav::pcm_to_wav(pcm, self.sample_rate(), self.channels())
+    }
 }
 
 fn integer(value: &Value) -> Option<u32> {
@@ -510,6 +522,43 @@ mod tests {
                 .unwrap_err()
                 .0
                 .contains("internal error")
+        );
+    }
+
+    #[test]
+    fn sound_downloads_as_wav_only_when_its_pcm_matches_size_and_crc() {
+        let pcm = [1, 2, 3, 4];
+        let sound = Sound {
+            slot: 146,
+            name: "VOX".into(),
+            bytes: 4,
+            metadata: json!({"channels": 2, "samplerate": 46875, "crc": crc32fast::hash(&pcm)}),
+        };
+        let mut expected = b"RIFF".to_vec();
+        expected.extend(40u32.to_le_bytes());
+        expected.extend(b"WAVEfmt ");
+        expected.extend(16u32.to_le_bytes());
+        expected.extend([1, 0, 2, 0]);
+        expected.extend(46_875u32.to_le_bytes());
+        expected.extend(187_500u32.to_le_bytes());
+        expected.extend([4, 0, 16, 0]);
+        expected.extend(b"data");
+        expected.extend(4u32.to_le_bytes());
+        expected.extend(pcm);
+        assert_eq!(sound.wav(&pcm).unwrap(), expected);
+        assert!(
+            sound
+                .wav(&[1, 2, 3, 5])
+                .unwrap_err()
+                .0
+                .contains("checksum mismatch")
+        );
+        assert!(
+            sound
+                .wav(&[1, 2])
+                .unwrap_err()
+                .0
+                .contains("arrived incomplete")
         );
     }
 

@@ -135,6 +135,24 @@ pub fn file_play_sample(slot: u16) -> Result<Vec<u8>, JsValue> {
     play_request(slot).map(Vec::from).map_err(js_error)
 }
 
+/// A sample slot as WAV, given the node size from the listing and the slot's metadata JSON.
+#[wasm_bindgen]
+pub fn file_sample_wav(
+    slot: u16,
+    bytes: u32,
+    metadata: &str,
+    pcm: &[u8],
+) -> Result<Vec<u8>, JsValue> {
+    let metadata: Value = serde_json::from_str(metadata).map_err(js_error)?;
+    let sound = Sound {
+        slot,
+        name: String::new(),
+        bytes,
+        metadata,
+    };
+    sound.wav(pcm).map_err(js_error)
+}
+
 #[wasm_bindgen]
 pub fn file_describe_request(payload: &[u8]) -> String {
     describe_request(payload)
