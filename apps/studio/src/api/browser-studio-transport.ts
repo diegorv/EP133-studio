@@ -47,6 +47,9 @@ import type {
 
 const LIBRARY_STORAGE_KEY = "ep133.browser.library.v1";
 const DESIGNS_STORAGE_KEY = "ep133.browser.designs.v1";
+// Sample names live in each slot's metadata, which is too slow to read with every listing.
+const SAMPLE_NAMES_STORAGE_KEY = "ep133.browser.sample-names.v1";
+const SAMPLE_NAME_BATCH = 16;
 const SIMULATOR_PORT = "Browser simulator";
 const EP133_PORT_PATTERN = /ep[\s–-]*133|k\.o|ko[\s-]*ii|teenage/i;
 const MAX_ACTIVITY = 80;
@@ -207,6 +210,10 @@ export interface HardwareDeviceTransport {
     expectedName: string,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "rename-sample" }>>;
+  readSampleNames(
+    slots: number[],
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "sample-names" }>>;
 }
 
 export interface BrowserStudioOptions {
@@ -437,6 +444,11 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
 
   let cachedListing: SamplesListing | null = null;
   let cachedDirectory: SampleDirectory | null = null;
+  // A name stays valid while the slot holds a sound of the same size.
+  const sampleNames: Record<string, { bytes: number; name: string }> =
+    readJson(storage, SAMPLE_NAMES_STORAGE_KEY) ?? {};
+  const unnamedSlots = new Set<number>();
+  let namingHardware: HardwareDeviceTransport | null = null;
   const cachedSoundsBySlot = new Map<number, DeviceSound>();
   const cachedPads = new Map<string, DevicePad>();
   let activeProject: number | null = null;
@@ -870,17 +882,87 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     return hardwareTransport;
   }
 
+  function knownName(slot: number, bytes: number) {
+    const known = sampleNames[slot];
+    return known?.bytes === bytes ? known.name : undefined;
+  }
+
+  function rememberSampleNames(sounds: Array<{ slot: number; bytes: number; name: string }>) {
+    for (const { slot, bytes, name } of sounds) sampleNames[slot] = { bytes, name };
+    writeStorage(storage, SAMPLE_NAMES_STORAGE_KEY, JSON.stringify(sampleNames));
+  }
+
+  function forgetSampleName(slot: number) {
+    delete sampleNames[slot];
+    writeStorage(storage, SAMPLE_NAMES_STORAGE_KEY, JSON.stringify(sampleNames));
+  }
+
+  function directoryOf(listed: Sound[]): SampleDirectory {
+    const sounds = listed.map((sound) => {
+      const entry = toDirectoryEntry(sound);
+      return { ...entry, name: knownName(entry.slot, entry.bytes) ?? entry.name };
+    });
+    return {
+      sounds,
+      occupied: sounds.length,
+      empty: Math.max(0, 999 - sounds.length),
+      bytes: sounds.reduce((sum, s) => sum + s.bytes, 0),
+    };
+  }
+
+  // Reads names a batch at a time so other device commands wait at most one batch.
+  async function loadSampleNames(hw: HardwareDeviceTransport) {
+    if (namingHardware === hw) return;
+    namingHardware = hw;
+    try {
+      for (;;) {
+        const directory = cachedDirectory;
+        const missing = (directory?.sounds ?? [])
+          .filter(({ slot, bytes }) => !knownName(slot, bytes) && !unnamedSlots.has(slot))
+          .slice(0, SAMPLE_NAME_BATCH);
+        if (!missing.length || activeHardware() !== hw) return;
+        const { names } = await enqueueHardware(hw, () =>
+          hw.readSampleNames(
+            missing.map(({ slot }) => slot),
+            () => {},
+          ),
+        );
+        const named: Array<{ slot: number; bytes: number; name: string }> = [];
+        for (const { slot, bytes } of missing) {
+          const name = names.find((entry) => entry.slot === slot)?.name;
+          if (name) named.push({ slot, bytes, name });
+          else unnamedSlots.add(slot);
+        }
+        if (!named.length) continue;
+        rememberSampleNames(named);
+        if (cachedDirectory === directory && directory) {
+          const fresh = new Map(named.map(({ slot, name }) => [slot, name]));
+          cachedDirectory = {
+            ...directory,
+            sounds: directory.sounds.map((sound) => {
+              const name = fresh.get(sound.slot);
+              return name ? { ...sound, name } : sound;
+            }),
+          };
+        }
+        emit({
+          type: "samples",
+          time: nowSeconds(),
+          stage: "named",
+          names: named.map(({ slot, name }) => ({ slot, name })),
+        });
+      }
+    } catch {
+      // Stop quietly; the next listing resumes from the names that are still missing.
+    } finally {
+      if (namingHardware === hw) namingHardware = null;
+    }
+  }
+
   async function ensureDirectoryCached(hw: HardwareDeviceTransport): Promise<Set<number>> {
     if (!cachedDirectory && !cachedListing) {
       const res = await hw.readSampleDirectory(() => {});
-      const sounds = res.sounds.map(toDirectoryEntry);
-      const bytes = sounds.reduce((sum, s) => sum + s.bytes, 0);
-      cachedDirectory = {
-        sounds,
-        occupied: sounds.length,
-        empty: Math.max(0, 999 - sounds.length),
-        bytes,
-      };
+      cachedDirectory = directoryOf(res.sounds);
     }
     return new Set((cachedListing?.sounds ?? cachedDirectory?.sounds ?? []).map((item) => item.slot));
   }
@@ -1372,16 +1454,10 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           result = await enqueueHardware(hw, async () => {
             if (!req.refresh && cachedDirectory) return cachedDirectory;
             const dir = await hw.readSampleDirectory(() => {});
-            const sounds = dir.sounds.map(toDirectoryEntry);
-            const bytes = sounds.reduce((sum, s) => sum + s.bytes, 0);
-            cachedDirectory = {
-              sounds,
-              occupied: sounds.length,
-              empty: Math.max(0, 999 - sounds.length),
-              bytes,
-            };
+            cachedDirectory = directoryOf(dir.sounds);
             return cachedDirectory;
           });
+          void loadSampleNames(hw);
           break;
         }
         case "suggest_slot": {
@@ -1464,6 +1540,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           }
           result = await enqueueHardware(hw, async () => {
             const { sound } = await hw.renameSample(slot, name, expectedName, () => {});
+            rememberSampleNames([sound]);
             cachedListing = null;
             cachedDirectory = null;
             emit({ type: "samples", time: nowSeconds(), stage: "changed" });
@@ -1484,6 +1561,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           // Like TE's EP Sample Tool, any sound can go; the library asks for confirmation first.
           result = await enqueueHardware(hw, async () => {
             await hw.deleteSample(slot, () => {});
+            forgetSampleName(slot);
             cachedListing = null;
             cachedDirectory = null;
             emit({ type: "samples", time: nowSeconds(), stage: "changed" });
@@ -1529,6 +1607,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
                   ...bytes,
                 }),
             );
+            rememberSampleNames([uploaded.sound]);
             cachedListing = null;
             cachedDirectory = null;
             const { ours: _, ...sound } = toDeviceSound(uploaded.sound);

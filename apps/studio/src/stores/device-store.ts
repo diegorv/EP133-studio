@@ -189,6 +189,21 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         }
         return;
       }
+      if (event.type === "samples" && event.stage === "named") {
+        const directory = get().directory;
+        if (!directory) return;
+        const names = new Map(event.names.map(({ slot, name }) => [slot, name]));
+        set({
+          directory: {
+            ...directory,
+            sounds: directory.sounds.map((sound) => {
+              const name = names.get(sound.slot);
+              return name ? { ...sound, name } : sound;
+            }),
+          },
+        });
+        return;
+      }
       if (event.type === "samples" && event.stage === "changed" && !get().libraryBusy) {
         if (get().directory) void get().loadSampleDirectory();
         if (useStudioStore.getState().view === "device" && get().listing) void get().loadSamples();

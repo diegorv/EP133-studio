@@ -618,6 +618,7 @@ export type StudioEvent =
   | { type: "note"; time: number; on: boolean; note: number; channel: number; velocity: number }
   | { type: "device_note"; time: number; on: boolean; note: number; channel: number; velocity: number }
   | { type: "samples"; time: number; stage: "listed" | "changed"; count?: number }
+  | { type: "samples"; time: number; stage: "named"; names: Array<{ slot: number; name: string }> }
   | {
       type: "upload";
       time: number;

@@ -258,7 +258,6 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           }
           case "connection":
           case "library":
-          case "samples":
           case "pad":
           case "project":
           case "pack":
@@ -267,6 +266,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           case "kit":
             realtimeBus.emitServerEvent(event);
             scheduleRefresh();
+            break;
+          case "samples":
+            realtimeBus.emitServerEvent(event);
+            // Names arrive in many small batches and only touch the sample library.
+            if (event.stage !== "named") scheduleRefresh();
             break;
           case "upload":
           case "design":

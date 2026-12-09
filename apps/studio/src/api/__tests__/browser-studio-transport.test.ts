@@ -69,6 +69,10 @@ function fakeHardware(overrides: Partial<HardwareDeviceTransport> = {}): Hardwar
       wav: new Uint8Array([82, 73, 70, 70]),
     })),
     deleteSample: vi.fn(async () => ({ kind: "delete-sample" as const })),
+    readSampleNames: vi.fn(async (slots: number[]) => ({
+      kind: "sample-names" as const,
+      names: slots.map((slot) => ({ slot, name: `sound ${slot}` })),
+    })),
     renameSample: vi.fn(async (slot, name) => ({
       kind: "rename-sample" as const,
       sound: { slot, name: name.trim(), bytes: 100, crc: 3, metadata: { name: name.trim(), channels: 1 } },
@@ -527,6 +531,7 @@ describe("BrowserStudioTransport", () => {
       readSample: vi.fn(),
       deleteSample: vi.fn(),
       renameSample: vi.fn(),
+      readSampleNames: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -623,6 +628,7 @@ describe("BrowserStudioTransport", () => {
       readSample: vi.fn(),
       deleteSample: vi.fn(),
       renameSample: vi.fn(),
+      readSampleNames: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -762,6 +768,7 @@ describe("BrowserStudioTransport", () => {
       readSample: vi.fn(),
       deleteSample: vi.fn(),
       renameSample: vi.fn(),
+      readSampleNames: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -842,6 +849,7 @@ describe("BrowserStudioTransport", () => {
       readSample: vi.fn(),
       deleteSample: vi.fn(),
       renameSample: vi.fn(),
+      readSampleNames: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -970,6 +978,83 @@ describe("BrowserStudioTransport", () => {
       }),
     ).rejects.toThrow("settings must be an object");
     expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
+  });
+
+  it("fills sample names from metadata in the background and remembers them per slot and size", async () => {
+    const storage = memoryStorage();
+    const listing = (sounds: Array<[number, number]>) =>
+      vi.fn(async () => ({
+        kind: "directory" as const,
+        chunkBytes: 433,
+        sounds: sounds.map(([slot, bytes]) => ({
+          slot,
+          name: `${String(slot).padStart(3, "0")}.pcm`,
+          bytes,
+          crc: null,
+          metadata: {},
+        })),
+      }));
+    const session = async (hw: HardwareDeviceTransport) => {
+      const transport = createBrowserStudioTransport({
+        loadWasm: async () => fakeWasmModule(),
+        storage,
+        createHardwareTransport: () => hw,
+      });
+      const events: StudioEvent[] = [];
+      cleanups.push(
+        transport.listenEvents(
+          (event) => events.push(event),
+          () => {},
+        ),
+      );
+      await transport.command("connect", { port: "EP-133", channel: 1 });
+      return { transport, events };
+    };
+    const names = (directory: { sounds: Array<{ slot: number; name: string }> }) =>
+      directory.sounds.map(({ slot, name }) => [slot, name]);
+
+    const first = fakeHardware({
+      readSampleDirectory: listing([
+        [5, 100],
+        [6, 200],
+      ]),
+      readSampleNames: vi.fn(async (slots: number[]) => ({
+        kind: "sample-names" as const,
+        names: slots.map((slot) => ({ slot, name: slot === 5 ? "nt kick d" : null })),
+      })),
+    });
+    const { transport, events } = await session(first);
+    expect(names(await transport.command("sample_directory", {}))).toEqual([
+      [5, "005.pcm"],
+      [6, "006.pcm"],
+    ]);
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: "samples", stage: "named", names: [{ slot: 5, name: "nt kick d" }] }),
+      ),
+    );
+    expect(first.readSampleNames).toHaveBeenCalledWith([5, 6], expect.any(Function));
+    expect(names(await transport.command("sample_directory", {}))).toEqual([
+      [5, "nt kick d"],
+      [6, "006.pcm"],
+    ]);
+    expect(first.readSampleNames).toHaveBeenCalledTimes(1);
+
+    await transport.command("sample_rename", { slot: 5, name: "Kick D", expected_name: "nt kick d" });
+    expect(names(await transport.command("sample_directory", {}))).toContainEqual([5, "Kick D"]);
+
+    const second = fakeHardware({
+      readSampleDirectory: listing([
+        [5, 100],
+        [6, 300],
+      ]),
+    });
+    const later = await session(second);
+    expect(names(await later.transport.command("sample_directory", {}))).toEqual([
+      [5, "Kick D"],
+      [6, "006.pcm"],
+    ]);
+    await vi.waitFor(() => expect(second.readSampleNames).toHaveBeenCalledWith([6], expect.any(Function)));
   });
 
   it("renames a sample slot over USB", async () => {

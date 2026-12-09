@@ -68,6 +68,7 @@ export type Job =
   | { kind: "read-sample"; slot: number }
   | { kind: "delete-sample"; slot: number }
   | { kind: "rename-sample"; slot: number; name: string; expectedName: string }
+  | { kind: "sample-names"; slots: number[] }
   | { kind: "timeline"; text: string; channel: number }
   | { kind: "render"; preset: string };
 
@@ -93,6 +94,7 @@ export type JobResult =
   | { kind: "read-sample"; name: string; wav: Uint8Array<ArrayBuffer> }
   | { kind: "delete-sample" }
   | { kind: "rename-sample"; sound: Sound }
+  | { kind: "sample-names"; names: Array<{ slot: number; name: string | null }> }
   | { kind: "timeline"; timeline: Timeline }
   | { kind: "render"; wav: Uint8Array<ArrayBuffer>; report: unknown };
 

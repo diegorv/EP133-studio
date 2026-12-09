@@ -169,6 +169,25 @@ describe("device-store", () => {
     vi.unstubAllGlobals();
   });
 
+  it("puts sample names into the library listing as they are read", () => {
+    const entry = (slot: number) => ({ slot, name: `${slot}.pcm`, bytes: 100, ours: false });
+    useDeviceStore.setState({
+      directory: { sounds: [entry(5), entry(6)], occupied: 2, empty: 997, bytes: 200 },
+    });
+    const unsub = useDeviceStore.getState().subscribeEvents();
+    realtimeBus.emitServerEvent({
+      type: "samples",
+      time: 1,
+      stage: "named",
+      names: [{ slot: 5, name: "nt kick d" }],
+    });
+    expect(useDeviceStore.getState().directory?.sounds.map(({ name }) => name)).toEqual([
+      "nt kick d",
+      "6.pcm",
+    ]);
+    unsub();
+  });
+
   it("tracks device_transport clock events and clears them on disconnect or simulator", () => {
     const unsub = useDeviceStore.getState().subscribeEvents();
     realtimeBus.emitServerEvent({

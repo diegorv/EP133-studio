@@ -391,6 +391,20 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     await silence(6000, signal, file_preflight_frame);
     return { kind: "open-project", project, previous };
   }
+  if (job.kind === "sample-names") {
+    const names: Array<{ slot: number; name: string | null }> = [];
+    for (const slot of job.slots) {
+      try {
+        const { name } = await metadataFor(protocol, slot, signal);
+        names.push({ slot, name: typeof name === "string" && name ? name : null });
+      } catch (error) {
+        // A slot deleted since the listing must not stop the other names.
+        if (signal.aborted) throw error;
+        names.push({ slot, name: null });
+      }
+    }
+    return { kind: "sample-names", names };
+  }
   const nodes = await listSounds(protocol, signal);
 
   if (job.kind === "read-sample") {
