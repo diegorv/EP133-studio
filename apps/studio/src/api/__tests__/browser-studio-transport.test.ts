@@ -68,6 +68,7 @@ function fakeHardware(overrides: Partial<HardwareDeviceTransport> = {}): Hardwar
       name: "VOX_LFREAQ vocal",
       wav: new Uint8Array([82, 73, 70, 70]),
     })),
+    deleteSample: vi.fn(async () => ({ kind: "delete-sample" as const })),
     ...overrides,
   };
 }
@@ -520,6 +521,7 @@ describe("BrowserStudioTransport", () => {
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
+      deleteSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -614,6 +616,7 @@ describe("BrowserStudioTransport", () => {
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
+      deleteSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -751,6 +754,7 @@ describe("BrowserStudioTransport", () => {
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
+      deleteSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -829,6 +833,7 @@ describe("BrowserStudioTransport", () => {
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
+      deleteSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -957,6 +962,36 @@ describe("BrowserStudioTransport", () => {
       }),
     ).rejects.toThrow("settings must be an object");
     expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes any sample slot over USB", async () => {
+    const hw = fakeHardware();
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    const events: StudioEvent[] = [];
+    cleanups.push(
+      transport.listenEvents(
+        (event) => events.push(event),
+        () => {},
+      ),
+    );
+    await expect(transport.command("delete_upload", { slot: 146 })).rejects.toThrow(
+      "Connect an EP-133 over USB before deleting sounds.",
+    );
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+
+    await expect(transport.command("delete_upload", { slot: 146 })).resolves.toBe(
+      "deleted the sound in slot 146",
+    );
+    expect(hw.deleteSample).toHaveBeenCalledWith(146, expect.any(Function));
+    expect(events).toContainEqual(expect.objectContaining({ type: "samples", stage: "changed" }));
+    await expect(transport.command("delete_upload", { slot: 1000 })).rejects.toThrow(
+      "Choose a sample slot from 1 to 999",
+    );
+    expect(hw.deleteSample).toHaveBeenCalledTimes(1);
   });
 
   it("downloads a sample slot as WAV over USB and skips reads aborted while queued", async () => {

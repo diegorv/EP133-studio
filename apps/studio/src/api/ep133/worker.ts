@@ -13,6 +13,7 @@ import {
   file_active_project,
   file_assign_pad,
   file_chunk_size,
+  file_delete_sample,
   file_describe_reply,
   file_describe_request,
   file_init_payload,
@@ -429,6 +430,25 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
   }
 
   // Like TE's EP Sample Tool, writes need no backup.
+  if (job.kind === "delete-sample") {
+    const { slot } = job;
+    if (!nodes.some(({ id }) => id === slot)) throw new Error(`Slot ${slot} does not contain a sample`);
+    progress(`Listening for device diagnostics before deleting slot ${slot}`);
+    await silence(file_write_preflight_ms(), signal, file_preflight_frame);
+    // The same 10 s allowance as koii-device's delete_sound.
+    await exchange(protocol, file_delete_sample(slot), signal, 10_000);
+    const after = await listSounds(protocol, signal);
+    if (after.some(({ id }) => id === slot))
+      throw new Error(`Slot ${slot} is still listed after deleting it`);
+    if (
+      !matchesDirectory(
+        after,
+        nodes.filter(({ id }) => id !== slot),
+      )
+    )
+      throw new Error(`The EP-133 sample directory changed while deleting slot ${slot}`);
+    return { kind: "delete-sample" };
+  }
   if (job.kind === "assign-pad") {
     const { project, before, slot } = job;
     const sound = nodes.find(({ id }) => id === slot);

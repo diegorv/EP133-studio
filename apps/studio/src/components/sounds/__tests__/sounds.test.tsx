@@ -422,6 +422,41 @@ describe("M4 sounds view components", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/sample.wav?slot=101&preview=1", expect.anything());
   });
 
+  it("deletes any selected sound only after the delete is confirmed", async () => {
+    useDeviceStore.setState({
+      directory: null,
+      loadingDirectory: false,
+      directoryError: null,
+      libraryBusy: false,
+    });
+    const sounds = [
+      { slot: 5, name: "nt kick d", seconds: 0.2, bytes: 25000, channels: 1, samplerate: 46875, ours: false },
+    ];
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        result:
+          String(input) === "/api/sample_directory"
+            ? { sounds, occupied: 1, empty: 998, bytes: 25000 }
+            : null,
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SampleLibrary />);
+    fireEvent.click(await screen.findByRole("button", { name: /005 nt kick d/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected samples" }));
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/delete_upload", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected samples" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/delete_upload",
+        expect.objectContaining({ body: JSON.stringify({ slot: 5 }) }),
+      ),
+    );
+  });
+
   it("says where a file dropped on an occupied slot goes and shows the upload's progress", async () => {
     useDeviceStore.setState({
       directory: null,

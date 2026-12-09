@@ -6,7 +6,7 @@ use koii_device::protocol::pads::{
 use koii_device::protocol::{
     Directory, FileRead, INIT_REQUEST, MetadataRead, Node, PROJECTS_NODE, PendingRequest, Protocol,
     SOUNDS_NODE, Sound, SoundUpload, TIMEOUT, UploadUpdate, WRITE_PREFLIGHT, check_preflight,
-    chunk_size, metadata_write, pcm_upload, play_request, response_payload,
+    chunk_size, delete_request, metadata_write, pcm_upload, play_request, response_payload,
 };
 use koii_device::wav_for_device;
 use serde_json::{Map, Value, json};
@@ -133,6 +133,11 @@ pub fn file_open_project(project: u16, step: usize) -> Result<Vec<u8>, JsValue> 
 #[wasm_bindgen]
 pub fn file_play_sample(slot: u16) -> Result<Vec<u8>, JsValue> {
     play_request(slot).map(Vec::from).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn file_delete_sample(slot: u16) -> Result<Vec<u8>, JsValue> {
+    delete_request(slot).map(Vec::from).map_err(js_error)
 }
 
 /// A sample slot as WAV, given the node size from the listing and the slot's metadata JSON.

@@ -529,7 +529,7 @@ export function SampleLibrary() {
 
   const locked = !port || !listing || loading || busy;
   const deleteKey = `sample-delete:${selectedSlots.join(",")}`;
-  const canDelete = selectedOrActive.length > 0 && selectedOrActive.every((sound) => sound.ours);
+  const canDelete = selectedOrActive.length > 0;
   const usedMb = (listing?.bytes ?? 0) / 1e6;
   const binderItems = BANKS.map((label, index) => ({
     value: String(index),
@@ -801,7 +801,7 @@ export function SampleLibrary() {
             type="button"
             variant="ghost"
             disabled={locked || !canDelete}
-            aria-label={t("删除选中的工作台上传", "Delete selected workbench uploads")}
+            aria-label={t("删除选中的采样", "Delete selected samples")}
             onClick={() =>
               confirmOrRun(deleteKey, () =>
                 run(

@@ -401,6 +401,13 @@ pub fn play_request(slot: u16) -> Result<[u8; 4], DeviceError> {
     Ok([0x05, 0x01, hi, lo])
 }
 
+/// Delete a sample slot's file node. The device confirms nothing useful; list the sounds afterwards.
+pub fn delete_request(slot: u16) -> Result<[u8; 3], DeviceError> {
+    check_slot(slot)?;
+    let [hi, lo] = slot.to_be_bytes();
+    Ok([0x06, hi, lo])
+}
+
 pub fn parse_stat(node: u16, reply: &[u8]) -> Result<Node, DeviceError> {
     if reply.len() < 9 || word(reply) != node {
         return Err(error(format!("unexpected answer about node {node}")));
@@ -560,6 +567,14 @@ mod tests {
                 .0
                 .contains("arrived incomplete")
         );
+    }
+
+    #[test]
+    fn delete_request_names_the_slot_node() {
+        assert_eq!(delete_request(146).unwrap(), [0x06, 0x00, 0x92]);
+        assert_eq!(delete_request(999).unwrap(), [0x06, 0x03, 0xe7]);
+        assert!(delete_request(0).is_err());
+        assert!(delete_request(1000).is_err());
     }
 
     #[test]

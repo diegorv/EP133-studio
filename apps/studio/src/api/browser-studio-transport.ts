@@ -197,6 +197,10 @@ export interface HardwareDeviceTransport {
     slot: number,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "read-sample" }>>;
+  deleteSample(
+    slot: number,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "delete-sample" }>>;
 }
 
 export interface BrowserStudioOptions {
@@ -1432,6 +1436,25 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           result = await enqueueHardware(hw, async () => {
             await hw.playSample(slot, () => {});
             return `playing slot ${slot} on the EP-133`;
+          });
+          break;
+        }
+        case "delete_upload": {
+          const hw = activeHardware();
+          if (!hw) {
+            throw new CommandError("Connect an EP-133 over USB before deleting sounds.");
+          }
+          const slot = req.slot;
+          if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 999) {
+            throw new CommandError("Choose a sample slot from 1 to 999");
+          }
+          // Like TE's EP Sample Tool, any sound can go; the library asks for confirmation first.
+          result = await enqueueHardware(hw, async () => {
+            await hw.deleteSample(slot, () => {});
+            cachedListing = null;
+            cachedDirectory = null;
+            emit({ type: "samples", time: nowSeconds(), stage: "changed" });
+            return `deleted the sound in slot ${slot}`;
           });
           break;
         }

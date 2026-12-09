@@ -66,6 +66,7 @@ export type Job =
   | { kind: "open-project"; project: number }
   | { kind: "play-sample"; slot: number }
   | { kind: "read-sample"; slot: number }
+  | { kind: "delete-sample"; slot: number }
   | { kind: "timeline"; text: string; channel: number }
   | { kind: "render"; preset: string };
 
@@ -89,6 +90,7 @@ export type JobResult =
   | { kind: "open-project"; project: number; previous: number }
   | { kind: "play-sample" }
   | { kind: "read-sample"; name: string; wav: Uint8Array<ArrayBuffer> }
+  | { kind: "delete-sample" }
   | { kind: "timeline"; timeline: Timeline }
   | { kind: "render"; wav: Uint8Array<ArrayBuffer>; report: unknown };
 
