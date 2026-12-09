@@ -270,6 +270,17 @@ export class BrowserTransport {
     return this.run({ kind: "upload", slot, name, wav }, onProgress, [wav.buffer]);
   }
 
+  uploadPcm(
+    slot: number,
+    name: string,
+    pcm: Uint8Array<ArrayBuffer>,
+    channels: number,
+    settings: Record<string, unknown>,
+    onProgress: PendingJob["onProgress"],
+  ) {
+    return this.run({ kind: "upload", slot, name, pcm, channels, settings }, onProgress, [pcm.buffer]);
+  }
+
   private async run<K extends Job>(
     job: K,
     onProgress: PendingJob["onProgress"],

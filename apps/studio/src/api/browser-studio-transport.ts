@@ -184,6 +184,14 @@ export interface HardwareDeviceTransport {
     wav: Uint8Array<ArrayBuffer>,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "upload" }>>;
+  uploadPcm(
+    slot: number,
+    name: string,
+    pcm: Uint8Array<ArrayBuffer>,
+    channels: number,
+    settings: Record<string, unknown>,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "upload" }>>;
 }
 
 export interface BrowserStudioOptions {
@@ -1419,6 +1427,49 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           result = await enqueueHardware(hw, async () => {
             await hw.playSample(slot, () => {});
             return `playing slot ${slot} on the EP-133`;
+          });
+          break;
+        }
+        case "upload_sample": {
+          const hw = activeHardware();
+          if (!hw) {
+            throw new CommandError("Connect an EP-133 over USB before uploading sounds.");
+          }
+          const slot = req.slot;
+          if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 999) {
+            throw new CommandError("Choose a sample slot from 1 to 999");
+          }
+          const channels = req.channels ?? 1;
+          if (channels !== 1 && channels !== 2) {
+            throw new CommandError("channels must be 1 or 2");
+          }
+          const settings = req.settings ?? {};
+          if (typeof settings !== "object" || Array.isArray(settings)) {
+            throw new CommandError("settings must be an object");
+          }
+          const pcm = base64ToUint8Array(requireString(req, "pcm"));
+          const sampleName = typeof req.name === "string" ? req.name : "";
+          // The worker refuses occupied slots even without only_empty: browser mode never
+          // replaces a sound, unlike the removed server, which replaced its own uploads.
+          result = await enqueueHardware(hw, async () => {
+            const uploaded = await hw.uploadPcm(
+              slot,
+              sampleName,
+              pcm,
+              channels,
+              settings as Record<string, unknown>,
+              () => emit({ type: "upload", time: nowSeconds(), stage: "writing", slot, name: sampleName }),
+            );
+            cachedListing = null;
+            cachedDirectory = null;
+            const { ours: _, ...sound } = toDeviceSound(uploaded.sound);
+            emit({ type: "upload", time: nowSeconds(), stage: "done", slot, name: sound.name });
+            emit({ type: "samples", time: nowSeconds(), stage: "changed" });
+            return {
+              ...sound,
+              replaced: false,
+              message: `uploaded '${sound.name}' to slot ${slot} (${sound.seconds.toFixed(2)}s), checked against the device's checksum. To put it on a pad: press SOUND, choose the pad, then use − / + until the screen shows ${slot}`,
+            };
           });
           break;
         }

@@ -6,7 +6,7 @@ use koii_device::protocol::pads::{
 use koii_device::protocol::{
     Directory, FileRead, INIT_REQUEST, MetadataRead, Node, PROJECTS_NODE, PendingRequest, Protocol,
     SOUNDS_NODE, Sound, SoundUpload, TIMEOUT, UploadUpdate, WRITE_PREFLIGHT, check_preflight,
-    chunk_size, metadata_write, play_request, response_payload,
+    chunk_size, metadata_write, pcm_upload, play_request, response_payload,
 };
 use koii_device::wav_for_device;
 use serde_json::{Map, Value, json};
@@ -231,6 +231,20 @@ impl SampleUpload {
         Ok(Self(
             SoundUpload::new(slot, pcm.bytes, name, pcm.channels, &Map::new()).map_err(js_error)?,
         ))
+    }
+
+    /// Raw 16-bit PCM at the device rate, with `settings` (a JSON object) added to its metadata.
+    pub fn from_pcm(
+        slot: u16,
+        pcm: Vec<u8>,
+        name: &str,
+        channels: u16,
+        settings: &str,
+    ) -> Result<SampleUpload, JsValue> {
+        let settings: Map<String, Value> = serde_json::from_str(settings).map_err(js_error)?;
+        pcm_upload(slot, pcm, name, channels, &settings)
+            .map(Self)
+            .map_err(js_error)
     }
 
     pub fn request(&self) -> Result<UploadStep, JsValue> {

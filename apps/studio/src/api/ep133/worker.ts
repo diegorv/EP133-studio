@@ -443,10 +443,13 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     protectedSlots = baseline;
     return { kind: "assign-pad", pad };
   }
-  const { slot, name, wav } = job;
+  const { slot, name } = job;
   if (!Number.isInteger(slot) || slot < 1 || slot > 999) throw new Error("Choose a slot from 1 to 999");
   if (nodes.some(({ id }) => id === slot)) throw new Error(`Slot ${slot} is occupied. Select an empty slot.`);
-  const upload = new SampleUpload(slot, wav, name, true);
+  const upload =
+    "pcm" in job
+      ? SampleUpload.from_pcm(slot, job.pcm, name, job.channels, JSON.stringify(job.settings))
+      : new SampleUpload(slot, job.wav, name, true);
   protectedSlots = undefined;
   let lastReportedBytes = 0;
   try {

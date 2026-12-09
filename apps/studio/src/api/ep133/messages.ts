@@ -52,6 +52,14 @@ export type Job =
   | { kind: "capture-backup"; seed: BackupFile[] }
   | { kind: "protect-backup"; token: string }
   | { kind: "upload"; slot: number; name: string; wav: Uint8Array }
+  | {
+      kind: "upload";
+      slot: number;
+      name: string;
+      pcm: Uint8Array;
+      channels: number;
+      settings: Record<string, unknown>;
+    }
   | { kind: "pad-group"; group: GroupId }
   | { kind: "assign-pad"; project: number; before: DevicePad; slot: number }
   | { kind: "play-pad"; project: number; before: DevicePad }

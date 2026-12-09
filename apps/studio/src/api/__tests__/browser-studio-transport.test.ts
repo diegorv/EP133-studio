@@ -17,6 +17,56 @@ function memoryStorage() {
   };
 }
 
+function fakeHardware(overrides: Partial<HardwareDeviceTransport> = {}): HardwareDeviceTransport {
+  let connected = false;
+  const emptyDirectory = async () => ({ kind: "directory" as const, chunkBytes: 433, sounds: [] });
+  return {
+    connect: vi.fn(async () => {
+      connected = true;
+    }),
+    disconnect: vi.fn(() => {
+      connected = false;
+    }),
+    isConnected: () => connected,
+    portName: () => (connected ? "EP-133" : null),
+    sendMidi: vi.fn(),
+    clearMidi: vi.fn(),
+    readSamples: vi.fn(emptyDirectory),
+    readSampleDirectory: vi.fn(emptyDirectory),
+    readPadGroup: vi.fn(async (group) => ({ kind: "pad-group" as const, project: 1, group, pads: [] })),
+    assignPad: vi.fn(async (_p, before, slot) => ({ kind: "assign-pad" as const, pad: { ...before, slot } })),
+    openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
+    playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
+    captureBackup: vi.fn(async () => ({
+      kind: "capture-backup" as const,
+      token: "t",
+      filename: "b.zip",
+      archive: new Uint8Array([1]),
+      sounds: 0,
+      projects: 0,
+      reused: 0,
+    })),
+    protectSavedBackup: vi.fn(async () => ({ kind: "protect-backup" as const, sounds: 0, projects: 0 })),
+    uploadSample: vi.fn(async (slot, name) => ({
+      kind: "upload" as const,
+      occupied: 1,
+      sound: { slot, name, bytes: 100, crc: 1, metadata: {} },
+    })),
+    uploadPcm: vi.fn(async (slot, name, pcm, channels) => ({
+      kind: "upload" as const,
+      occupied: 1,
+      sound: {
+        slot,
+        name,
+        bytes: pcm.length,
+        crc: 7,
+        metadata: { channels, samplerate: 46875, "sound.playmode": "oneshot" },
+      },
+    })),
+    ...overrides,
+  };
+}
+
 function fakeWasmModule(): WasmStudioModule {
   class FakeWasmStudio implements WasmStudioInstance {
     private patterns: Record<string, { text: string; saved: string }> = {};
@@ -463,6 +513,7 @@ describe("BrowserStudioTransport", () => {
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
+      uploadPcm: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -555,6 +606,7 @@ describe("BrowserStudioTransport", () => {
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
+      uploadPcm: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -690,6 +742,7 @@ describe("BrowserStudioTransport", () => {
       })),
       openProject: vi.fn(async (project) => ({ kind: "open-project" as const, project, previous: 1 })),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
+      uploadPcm: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -766,6 +819,7 @@ describe("BrowserStudioTransport", () => {
         return { kind: "open-project" as const, project, previous };
       }),
       playSample: vi.fn(async () => ({ kind: "play-sample" as const })),
+      uploadPcm: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -817,5 +871,82 @@ describe("BrowserStudioTransport", () => {
       "Choose a project from 1 to 9",
     );
     expect(hw.openProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("uploads raw PCM from the sample library to a slot over USB", async () => {
+    const hw = fakeHardware();
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    const events: StudioEvent[] = [];
+    cleanups.push(
+      transport.listenEvents(
+        (event) => events.push(event),
+        () => {},
+      ),
+    );
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+
+    const pcm = btoa(String.fromCharCode(1, 2, 3, 4, 5, 6, 7, 8));
+    const uploaded = await transport.command("upload_sample", {
+      slot: 601,
+      pcm,
+      name: "kick",
+      channels: 2,
+      only_empty: true,
+    });
+    expect(hw.uploadPcm).toHaveBeenCalledWith(
+      601,
+      "kick",
+      new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+      2,
+      {},
+      expect.any(Function),
+    );
+    expect(uploaded).toMatchObject({
+      slot: 601,
+      name: "kick",
+      bytes: 8,
+      channels: 2,
+      samplerate: 46875,
+      playmode: "oneshot",
+      crc: 7,
+      replaced: false,
+    });
+    expect(uploaded.message).toMatch(/^uploaded 'kick' to slot 601 \(0\.00s\), checked against/);
+    expect(events).toContainEqual(expect.objectContaining({ type: "upload", stage: "done", slot: 601 }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "samples", stage: "changed" }));
+
+    await transport.command("upload_sample", {
+      slot: 602,
+      pcm,
+      channels: 1,
+      settings: { "sound.playmode": "key", "envelope.release": 255 },
+    });
+    expect(hw.uploadPcm).toHaveBeenLastCalledWith(
+      602,
+      "",
+      expect.any(Uint8Array),
+      1,
+      { "sound.playmode": "key", "envelope.release": 255 },
+      expect.any(Function),
+    );
+
+    await expect(transport.command("upload_sample", { slot: 0, pcm })).rejects.toThrow(
+      "Choose a sample slot from 1 to 999",
+    );
+    await expect(transport.command("upload_sample", { slot: 603, pcm, channels: 3 })).rejects.toThrow(
+      "channels must be 1 or 2",
+    );
+    await expect(
+      transport.command("upload_sample", {
+        slot: 603,
+        pcm,
+        settings: [] as unknown as Record<string, unknown>,
+      }),
+    ).rejects.toThrow("settings must be an object");
+    expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
   });
 });

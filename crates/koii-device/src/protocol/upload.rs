@@ -230,6 +230,28 @@ impl<P: AsRef<[u8]>> SoundUpload<P> {
     }
 }
 
+/// An upload of 16-bit device-rate PCM, with Studio's limits: some audio, and at most 20 seconds.
+pub fn pcm_upload(
+    slot: u16,
+    pcm: Vec<u8>,
+    name: &str,
+    channels: u16,
+    settings: &Map<String, Value>,
+) -> Result<SoundUpload<Vec<u8>>, DeviceError> {
+    let bytes = pcm.len();
+    let upload = SoundUpload::new(slot, pcm, name, channels, settings)?;
+    if bytes == 0 {
+        return Err(error("there's no audio to upload"));
+    }
+    let seconds = bytes as f64 / (2.0 * f64::from(channels) * f64::from(DEVICE_RATE));
+    if seconds > 20.0 {
+        return Err(error(format!(
+            "that's {seconds:.1}s; EP-133 Studio uploads at most 20s per sound"
+        )));
+    }
+    Ok(upload)
+}
+
 fn page_request(page: u16) -> [u8; 4] {
     let [hi, lo] = page.to_be_bytes();
     [0x02, 0x01, hi, lo]
@@ -242,5 +264,58 @@ fn put_payload_bytes(chunk: usize) -> usize {
     } else {
         let available = budget - 12;
         (available - available / 8).max(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn metadata_request(mut upload: SoundUpload<Vec<u8>>) -> Vec<u8> {
+        let budget = [0, 0, 0, 2, 0];
+        for reply in [&budget[..], &[2, 89], &[], &[], &budget] {
+            upload.request().unwrap();
+            upload.receive(reply).unwrap();
+        }
+        upload.request().unwrap().payload
+    }
+
+    // Same frame the removed server's samples.rs upload wrote: settings merged into the
+    // device's own fields, as one metadata write to the new slot.
+    #[test]
+    fn raw_pcm_upload_writes_its_settings_with_the_sound_metadata() {
+        let settings = Map::from_iter([
+            ("sound.playmode".to_owned(), json!("key")),
+            ("envelope.release".to_owned(), json!(255)),
+        ]);
+        let upload = pcm_upload(601, vec![1, 2, 3, 4], "kick", 2, &settings).unwrap();
+        let mut expected = vec![0x07, 0x01, 0x02, 0x59];
+        expected.extend(
+            br#"{"channels":2,"envelope.release":255,"format":"s16","name":"kick","samplerate":46875,"sound.playmode":"key"}"#,
+        );
+        expected.push(0);
+        assert_eq!(metadata_request(upload), expected);
+    }
+
+    #[test]
+    fn raw_pcm_upload_refuses_silence_long_sounds_and_partial_frames() {
+        let none = Map::new();
+        let error = |pcm: Vec<u8>, channels| pcm_upload(601, pcm, "kick", channels, &none).err();
+        assert_eq!(error(vec![], 1).unwrap().0, "there's no audio to upload");
+        let seconds = 20 * DEVICE_RATE as usize;
+        assert!(error(vec![0; seconds * 2], 1).is_none());
+        assert!(
+            error(vec![0; seconds * 2 + 2], 1)
+                .unwrap()
+                .0
+                .contains("at most 20s")
+        );
+        assert!(
+            error(vec![0; 6], 2)
+                .unwrap()
+                .0
+                .contains("whole 16-bit frames")
+        );
+        assert!(pcm_upload(0, vec![0; 2], "kick", 1, &none).is_err());
     }
 }

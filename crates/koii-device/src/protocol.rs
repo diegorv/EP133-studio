@@ -11,7 +11,7 @@ mod upload;
 
 pub use read::FileRead;
 
-pub use upload::{SoundUpload, UploadDelay, UploadRequest, UploadUpdate};
+pub use upload::{SoundUpload, UploadDelay, UploadRequest, UploadUpdate, pcm_upload};
 
 const MANUFACTURER: [u8; 3] = [0x00, 0x20, 0x76];
 pub const SOUNDS_NODE: u16 = 1000;
