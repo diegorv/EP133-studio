@@ -69,6 +69,10 @@ function fakeHardware(overrides: Partial<HardwareDeviceTransport> = {}): Hardwar
       wav: new Uint8Array([82, 73, 70, 70]),
     })),
     deleteSample: vi.fn(async () => ({ kind: "delete-sample" as const })),
+    renameSample: vi.fn(async (slot, name) => ({
+      kind: "rename-sample" as const,
+      sound: { slot, name: name.trim(), bytes: 100, crc: 3, metadata: { name: name.trim(), channels: 1 } },
+    })),
     ...overrides,
   };
 }
@@ -522,6 +526,7 @@ describe("BrowserStudioTransport", () => {
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
       deleteSample: vi.fn(),
+      renameSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-1",
@@ -617,6 +622,7 @@ describe("BrowserStudioTransport", () => {
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
       deleteSample: vi.fn(),
+      renameSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "tok-2",
@@ -755,6 +761,7 @@ describe("BrowserStudioTransport", () => {
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
       deleteSample: vi.fn(),
+      renameSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -834,6 +841,7 @@ describe("BrowserStudioTransport", () => {
       uploadPcm: vi.fn(),
       readSample: vi.fn(),
       deleteSample: vi.fn(),
+      renameSample: vi.fn(),
       captureBackup: vi.fn(async () => ({
         kind: "capture-backup" as const,
         token: "t",
@@ -962,6 +970,40 @@ describe("BrowserStudioTransport", () => {
       }),
     ).rejects.toThrow("settings must be an object");
     expect(hw.uploadPcm).toHaveBeenCalledTimes(2);
+  });
+
+  it("renames a sample slot over USB", async () => {
+    const hw = fakeHardware();
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+      createHardwareTransport: () => hw,
+    });
+    const events: StudioEvent[] = [];
+    cleanups.push(
+      transport.listenEvents(
+        (event) => events.push(event),
+        () => {},
+      ),
+    );
+    const request = { slot: 146, name: "Vox chord", expected_name: "146.pcm" };
+    await expect(transport.command("sample_rename", request)).rejects.toThrow(
+      "Connect an EP-133 over USB before renaming sounds.",
+    );
+    await transport.command("connect", { port: "EP-133", channel: 1 });
+
+    const renamed = await transport.command("sample_rename", request);
+    expect(hw.renameSample).toHaveBeenCalledWith(146, "Vox chord", "146.pcm", expect.any(Function));
+    expect(renamed).toMatchObject({ slot: 146, name: "Vox chord", bytes: 100, crc: 3 });
+    expect(renamed).not.toHaveProperty("ours");
+    expect(events).toContainEqual(expect.objectContaining({ type: "samples", stage: "changed" }));
+    await expect(transport.command("sample_rename", { ...request, slot: 0 })).rejects.toThrow(
+      "Choose a sample slot from 1 to 999",
+    );
+    await expect(transport.command("sample_rename", { ...request, name: "  " })).rejects.toThrow(
+      "Type a name for the sample",
+    );
+    expect(hw.renameSample).toHaveBeenCalledTimes(1);
   });
 
   it("deletes any sample slot over USB", async () => {

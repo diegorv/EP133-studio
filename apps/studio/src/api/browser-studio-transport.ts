@@ -201,6 +201,12 @@ export interface HardwareDeviceTransport {
     slot: number,
     onProgress: (message: string) => void,
   ): Promise<Extract<JobResult, { kind: "delete-sample" }>>;
+  renameSample(
+    slot: number,
+    name: string,
+    expectedName: string,
+    onProgress: (message: string) => void,
+  ): Promise<Extract<JobResult, { kind: "rename-sample" }>>;
 }
 
 export interface BrowserStudioOptions {
@@ -1436,6 +1442,33 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           result = await enqueueHardware(hw, async () => {
             await hw.playSample(slot, () => {});
             return `playing slot ${slot} on the EP-133`;
+          });
+          break;
+        }
+        case "sample_rename": {
+          const hw = activeHardware();
+          if (!hw) {
+            throw new CommandError("Connect an EP-133 over USB before renaming sounds.");
+          }
+          const slot = req.slot;
+          if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 999) {
+            throw new CommandError("Choose a sample slot from 1 to 999");
+          }
+          const name = req.name;
+          if (typeof name !== "string" || !name.trim()) {
+            throw new CommandError("Type a name for the sample");
+          }
+          const expectedName = req.expected_name;
+          if (typeof expectedName !== "string") {
+            throw new CommandError("expected_name must be the sample's current name");
+          }
+          result = await enqueueHardware(hw, async () => {
+            const { sound } = await hw.renameSample(slot, name, expectedName, () => {});
+            cachedListing = null;
+            cachedDirectory = null;
+            emit({ type: "samples", time: nowSeconds(), stage: "changed" });
+            const { ours: _, ...renamed } = toDeviceSound(sound);
+            return renamed;
           });
           break;
         }

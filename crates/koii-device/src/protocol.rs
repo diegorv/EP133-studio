@@ -401,6 +401,13 @@ pub fn play_request(slot: u16) -> Result<[u8; 4], DeviceError> {
     Ok([0x05, 0x01, hi, lo])
 }
 
+/// Rename a sample slot: a metadata write of the name the device will keep (see `clean_sample_name`).
+pub fn rename_request(slot: u16, name: &str) -> Result<Vec<u8>, DeviceError> {
+    check_slot(slot)?;
+    let values = Map::from_iter([("name".to_owned(), json!(clean_sample_name(name)))]);
+    metadata_write(slot, &values)
+}
+
 /// Delete a sample slot's file node. The device confirms nothing useful; list the sounds afterwards.
 pub fn delete_request(slot: u16) -> Result<[u8; 3], DeviceError> {
     check_slot(slot)?;
@@ -567,6 +574,18 @@ mod tests {
                 .0
                 .contains("arrived incomplete")
         );
+    }
+
+    #[test]
+    fn rename_request_writes_the_cleaned_name_as_slot_metadata() {
+        let mut expected = vec![0x07, 0x01, 0x00, 0x92];
+        expected.extend(br#"{"name":"Vox chord_ wet C"}"#);
+        expected.push(0);
+        assert_eq!(
+            rename_request(146, "  Vox chord\u{e9} wet Cmin6 ").unwrap(),
+            expected
+        );
+        assert!(rename_request(0, "kick").is_err());
     }
 
     #[test]

@@ -40,6 +40,7 @@
 | 采样 | 支持上传：按 433 字节分页传输，速度约 5 KB/s；设备会自行计算 CRC-32，回读即可确认音频完整写入 | 实测 | 仅写入空槽位，与 TE 的 EP Sample Tool 一样无需先备份；不会覆盖已有声音 |
 | 采样 | 删除命令为 `06 <hi> <lo>`（不是 `06 02 …`，后者会被拒绝或静默无效）；删除后元数据仍可能读回，只有重新列出声音才能确认槽位已清空 | 社区（EP-40 OS 2.5.1） | 与 TE 的 EP Sample Tool 一样，确认后可删除任意声音，随后重新列出槽位核对 |
 | 采样 | 采样名称最长 16 个 ASCII 字符；17 个及以上会被设备拒绝并报错 "invalid length"（OS 2.5） | 实测（社区笔记称 20 字符） | 上传前名称会自动截断为 16 字符 |
+| 采样 | 采样文件始终以槽位命名（`099.pcm`）；声音本身的名称只保存在 `name` 元数据中 | 实测 | 重命名会写入 `name` 并回读核对；浏览器中的采样库从元数据读取名称 |
 | 采样 | 每个采样的参数以 JSON 元数据保存：`sound.rootnote`、`sound.pitch`（微调，半音）、`sound.playmode`（`oneshot`、`key`、`legato`）、`sound.loopstart`/`loopend`（采样帧；−1 表示无循环）、`envelope.attack`/`release`（0–255）、`sound.amplitude`（0–100）、`time.mode`（`off` 或 `bpm`）、`sound.bpm`、`sound.bars` | 实测 | 设计的音色上传时会一并写入这些参数 |
 | 采样 | 可在不触碰音频数据的情况下修改采样参数，CRC 保持不变 | 实测 | `change_sound_settings` |
 | 采样 | 枚举值必须以字符串写入，且 `sound.playmode` 必须与 `envelope.release` 成对提交 | 实测（社区规则已证实） | 发送前由程序强制校验 |

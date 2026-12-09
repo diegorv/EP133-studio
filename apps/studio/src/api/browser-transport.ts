@@ -229,6 +229,10 @@ export class BrowserTransport {
     return this.run({ kind: "delete-sample", slot }, onProgress);
   }
 
+  renameSample(slot: number, name: string, expectedName: string, onProgress: PendingJob["onProgress"]) {
+    return this.run({ kind: "rename-sample", slot, name, expectedName }, onProgress);
+  }
+
   openProject(project: number, onProgress: PendingJob["onProgress"]) {
     return this.run({ kind: "open-project", project }, onProgress);
   }

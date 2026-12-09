@@ -13,6 +13,7 @@ import {
   file_active_project,
   file_assign_pad,
   file_chunk_size,
+  file_clean_sample_name,
   file_delete_sample,
   file_describe_reply,
   file_describe_request,
@@ -22,6 +23,7 @@ import {
   file_play_sample,
   file_preflight_frame,
   file_projects_node,
+  file_rename_sample,
   file_sample_wav,
   file_timeout_ms,
   file_write_preflight_ms,
@@ -245,16 +247,23 @@ async function describeSounds(
   for (const node of nodes) {
     if (withMetadata && sounds.length % 16 === 0)
       progress(`Reading sample metadata ${sounds.length}/${nodes.length}`);
-    const metadata = withMetadata ? await metadataFor(protocol, node.id, signal) : {};
-    sounds.push({
-      slot: node.id,
-      name: typeof metadata.name === "string" && metadata.name ? metadata.name : node.name,
-      bytes: node.bytes,
-      crc: toCrc(metadata.crc),
-      metadata,
-    });
+    sounds.push(withMetadata ? await describeSound(protocol, node, signal) : soundOf(node, {}));
   }
   return sounds;
+}
+
+async function describeSound(protocol: FileProtocol, node: DeviceNode, signal: AbortSignal) {
+  return soundOf(node, await metadataFor(protocol, node.id, signal));
+}
+
+function soundOf(node: DeviceNode, metadata: Record<string, unknown>): Sound {
+  return {
+    slot: node.id,
+    name: typeof metadata.name === "string" && metadata.name ? metadata.name : node.name,
+    bytes: node.bytes,
+    crc: toCrc(metadata.crc),
+    metadata,
+  };
 }
 
 async function verifyLiveBackup(
@@ -430,6 +439,24 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
   }
 
   // Like TE's EP Sample Tool, writes need no backup.
+  if (job.kind === "rename-sample") {
+    const { slot, expectedName } = job;
+    const node = nodes.find(({ id }) => id === slot);
+    if (!node) throw new Error(`Slot ${slot} is empty`);
+    const name = file_clean_sample_name(job.name);
+    const before = await describeSound(protocol, node, signal);
+    if (before.name === name) return { kind: "rename-sample", sound: before };
+    // The browser library may list a slot by its file name ("146.pcm") rather than its sound name.
+    if (expectedName !== before.name && expectedName !== node.name)
+      throw new Error(`Slot ${slot} changed; refresh the library and try again`);
+    progress(`Listening for device diagnostics before renaming slot ${slot}`);
+    await silence(file_write_preflight_ms(), signal, file_preflight_frame);
+    await exchange(protocol, file_rename_sample(slot, name), signal);
+    await silence(300, signal, file_preflight_frame);
+    const after = await describeSound(protocol, node, signal);
+    if (after.name !== name) throw new Error(`The EP-133 didn't keep the name of slot ${slot}`);
+    return { kind: "rename-sample", sound: after };
+  }
   if (job.kind === "delete-sample") {
     const { slot } = job;
     if (!nodes.some(({ id }) => id === slot)) throw new Error(`Slot ${slot} does not contain a sample`);
