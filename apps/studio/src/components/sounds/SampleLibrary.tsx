@@ -344,7 +344,8 @@ export function SampleLibrary() {
     }
     setQuery("");
     setBank(next);
-    choose(nextSlot, "single");
+    // Browsing categories should not make the EP-133 play; picking a sound still does.
+    choose(nextSlot, "single", false);
   }
 
   function locate(slot: number, preview = true) {

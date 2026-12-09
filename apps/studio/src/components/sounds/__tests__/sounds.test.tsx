@@ -422,6 +422,61 @@ describe("M4 sounds view components", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/sample.wav?slot=101&preview=1", expect.anything());
   });
 
+  it("switches category without auditioning its first sound on the device", async () => {
+    useDeviceStore.setState({
+      directory: null,
+      loadingDirectory: false,
+      directoryError: null,
+      libraryBusy: false,
+    });
+    const sounds = [
+      {
+        slot: 200,
+        name: "nt hh closed",
+        seconds: 0.1,
+        bytes: 9000,
+        channels: 1,
+        samplerate: 46875,
+        ours: false,
+      },
+      {
+        slot: 201,
+        name: "nt hh closed b",
+        seconds: 0.1,
+        bytes: 9000,
+        channels: 1,
+        samplerate: 46875,
+        ours: false,
+      },
+    ];
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        result:
+          String(input) === "/api/sample_directory"
+            ? { sounds, occupied: 2, empty: 997, bytes: 18000 }
+            : null,
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SampleLibrary />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Cymbal/i }));
+    expect(await screen.findByRole("button", { name: /200 nt hh closed$/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/play_sample", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: /201 nt hh closed b/ }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/play_sample",
+        expect.objectContaining({ body: JSON.stringify({ slot: 201 }) }),
+      ),
+    );
+  });
+
   it("deletes any selected sound only after the delete is confirmed", async () => {
     useDeviceStore.setState({
       directory: null,
