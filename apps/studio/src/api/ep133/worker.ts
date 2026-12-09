@@ -66,7 +66,6 @@ function progress(message: string) {
 
 let operation: AbortController | undefined;
 let receive: ((bytes: Uint8Array) => void) | undefined;
-let protectedSlots: Map<number, DeviceNode> | undefined;
 let captured: { token: string; checksums: BackupChecksums } | undefined;
 
 function silence<T>(
@@ -281,7 +280,6 @@ async function verifyLiveBackup(
       throw new Error(`The backup does not match live audio at slot ${sound.slot}`);
   }
   signal.throwIfAborted();
-  protectedSlots = new Map(nodes.map((node) => [node.id, node]));
   return { sounds: sounds.length, projects: projects.length };
 }
 
@@ -317,7 +315,8 @@ async function checkPad(protocol: FileProtocol, project: number, before: DeviceP
   }
 }
 
-function matchesDirectory(nodes: DeviceNode[], baseline: Map<number, DeviceNode>) {
+function matchesDirectory(nodes: DeviceNode[], before: DeviceNode[]) {
+  const baseline = new Map(before.map((node) => [node.id, node]));
   return (
     nodes.length === baseline.size &&
     nodes.every((node) => {
@@ -337,8 +336,6 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     return { kind: "render", report: JSON.parse(sound.report()), wav: new Uint8Array(sound.take_wav()) };
   }
 
-  if (job.kind === "backup" || job.kind === "capture-backup" || job.kind === "protect-backup")
-    protectedSlots = undefined;
   if (job.kind === "capture-backup") captured = undefined;
   const reply = await exchange(protocol, file_init_payload(), signal);
   const chunkBytes = file_chunk_size(reply);
@@ -415,12 +412,7 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     };
   }
 
-  const baseline = protectedSlots;
-  if (!baseline) throw new Error("Verify a complete backup for this device before writing");
-  if (!matchesDirectory(nodes, baseline)) {
-    protectedSlots = undefined;
-    throw new Error("The device directory changed. Verify a fresh backup before writing.");
-  }
+  // Like TE's EP Sample Tool, writes need no backup.
   if (job.kind === "assign-pad") {
     const { project, before, slot } = job;
     const sound = nodes.find(({ id }) => id === slot);
@@ -432,7 +424,6 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     const request = file_assign_pad(file_pad_node(project, before.label), slot, frames);
     await silence(file_write_preflight_ms(), signal, file_preflight_frame);
     await checkPad(protocol, project, before, signal);
-    protectedSlots = undefined;
     await exchange(protocol, request, signal);
     await silence(300, signal, file_preflight_frame);
     const pad = await readPad(protocol, project, before.label, signal);
@@ -440,7 +431,6 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
       throw new Error(`Pad ${before.label} did not retain the assignment and trim. Read the pads again.`);
     }
     await checkProject(protocol, project, signal);
-    protectedSlots = baseline;
     return { kind: "assign-pad", pad };
   }
   const { slot, name } = job;
@@ -450,7 +440,6 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
     "pcm" in job
       ? SampleUpload.from_pcm(slot, job.pcm, name, job.channels, JSON.stringify(job.settings))
       : new SampleUpload(slot, job.wav, name, true);
-  protectedSlots = undefined;
   let lastReportedBytes = 0;
   try {
     progress(`Listening for device diagnostics before writing slot ${slot}`);
@@ -486,12 +475,8 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
           const after = await listSounds(protocol, signal);
           const added = after.find(({ id }) => id === slot);
           const prior = after.filter(({ id }) => id !== slot);
-          if (!added || added.bytes !== update.sound.bytes || !matchesDirectory(prior, baseline))
-            throw new Error(
-              "The live directory changed after writing. Verify a fresh backup before further writes.",
-            );
-          baseline.set(slot, added);
-          protectedSlots = baseline;
+          if (!added || added.bytes !== update.sound.bytes || !matchesDirectory(prior, nodes))
+            throw new Error(`The EP-133 sample directory changed while writing slot ${slot}`);
           return { kind: "upload", sound: update.sound, occupied: nodes.length + 1 };
         }
       }
@@ -509,7 +494,6 @@ scope.onmessage = ({ data }: MessageEvent<PageMessage>) => {
   }
   if (data.type === "cancel") {
     trace("cancel: device session ended");
-    protectedSlots = undefined;
     captured = undefined;
     operation?.abort(new Error("Device session ended"));
     return;

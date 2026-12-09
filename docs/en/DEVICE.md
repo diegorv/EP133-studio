@@ -36,7 +36,7 @@ What this project relies on, where each fact comes from, and how sure we are.
 | Samples | Reading runs at about 26 KB/s (about 20 minutes for 33 MB) | hardware | backups copy unchanged samples from the previous one |
 | Samples | Each sample has its own root note (e.g. slot 401 "s95x round" is F1, most are C4) | hardware | explains basslines sounding transposed |
 | Samples | The file system handles one session at a time; overlapping sessions freeze it until power-cycled | community | every session holds `/tmp/ep-device.lock` |
-| Samples | Uploading works: 433-byte pages, about 5 KB/s; the device computes the CRC-32 itself, so reading it back proves the sound arrived intact | hardware | uploads only to empty slots, after a backup; never replaces a sound |
+| Samples | Uploading works: 433-byte pages, about 5 KB/s; the device computes the CRC-32 itself, so reading it back proves the sound arrived intact | hardware | uploads only to empty slots, without a backup, like TE's EP Sample Tool; never replaces a sound |
 | Samples | Sample names are at most 16 ASCII characters; 17 or more are refused with "invalid length" (OS 2.5) | hardware (the community notes say 20) | names are trimmed to 16 |
 | Samples | Each sample's settings are JSON metadata: `sound.rootnote`, `sound.pitch` (fine tune, semitones), `sound.playmode` (`oneshot`, `key`, `legato`), `sound.loopstart`/`loopend` (frames; −1 for none), `envelope.attack`/`release` (0–255), `sound.amplitude` (0–100), `time.mode` (`off` or `bpm`), `sound.bpm`, `sound.bars` | hardware | designed sounds upload with these set |
 | Samples | Settings can be changed without touching the audio; the CRC stays the same | hardware | `change_sound_settings` |
