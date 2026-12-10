@@ -133,9 +133,16 @@ Out of scope: running any item, editing PLAN.md (ticket 04 edits D8 in parallel)
 
 ## Acceptance criteria
 
-- [ ] `apps/desktop/HARDWARE_CHECKLIST.md` exists, with the six sections in order: how to use it, items, run coverage, reference fixtures, baseline and evidence, runs
-- [ ] The items table has HC-01 to HC-35 with the items and pass rules in this ticket, and each of D8's seven hardware bullets maps to at least one id
-- [ ] The run coverage table lists 37, 38, 40, 41, 43, 51, 52, 54, 56 and 57, and every id from HC-01 to HC-35 appears in at least one row
-- [ ] The fixtures section defines the read fixture and the standard pattern with setup steps, and names `apps/desktop/SPIKE_H3.md`
-- [ ] Runs holds only the template, with no invented results
-- [ ] `git diff --stat` shows only the new file
+- [x] `apps/desktop/HARDWARE_CHECKLIST.md` exists, with the six sections in order: how to use it, items, run coverage, reference fixtures, baseline and evidence, runs
+- [x] The items table has HC-01 to HC-35 with the items and pass rules in this ticket, and each of D8's seven hardware bullets maps to at least one id
+- [x] The run coverage table lists 37, 38, 40, 41, 43, 51, 52, 54, 56 and 57, and every id from HC-01 to HC-35 appears in at least one row
+- [x] The fixtures section defines the read fixture and the standard pattern with setup steps, and names `apps/desktop/SPIKE_H3.md`
+- [x] Runs holds only the template, with no invented results
+- [x] `git diff --stat` shows only the new file
+
+## Comments
+
+Verified: the six sections are in order, HC-01 to HC-35 match this ticket row by row, run coverage
+spans all 35 ids across 37, 38, 40, 41, 43, 51, 52, 54, 56 and 57, the fixtures name `SPIKE_H3.md`,
+and Runs holds only the commented template. No item was run. D8's seven bullets map to HC-01–05,
+HC-06, HC-15–17, HC-20, HC-11–12, HC-22/25/26 and HC-32.
