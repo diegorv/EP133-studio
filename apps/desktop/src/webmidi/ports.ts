@@ -3,7 +3,12 @@ import type { SendQueue } from "./send-queue";
 
 export type PortType = "input" | "output";
 export type PortState = "connected" | "disconnected";
-export type PortConnection = "open" | "closed";
+export type PortConnection = "open" | "closed" | "pending";
+
+/** The text of an invoke or port-source failure, for a DOMException message. */
+export function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export interface PortRegistryDeps {
   invoke: Invoke;
@@ -45,6 +50,8 @@ interface NativeConnection {
 export interface NativeConnections {
   acquire(type: PortType, id: string): Promise<void>;
   release(type: PortType, id: string): Promise<void>;
+  /** The native open in flight for an id, so the send pump can wait for it. */
+  pendingOpen(type: PortType, id: string): Promise<void> | undefined;
   addInputSink(sink: InputSink): void;
   removeInputSink(sink: InputSink): void;
 }
@@ -150,6 +157,10 @@ export function createNativeConnections(
     removeInputSink(sink) {
       records.get(`input:${sink.id}`)?.subscribers.delete(sink);
     },
+
+    pendingOpen(type, id) {
+      return records.get(`${type}:${id}`)?.opening;
+    },
   };
 }
 
@@ -183,43 +194,74 @@ export abstract class MidiPort extends EventTarget {
   }
 
   open(): Promise<this> {
-    if (this.connection === "open") return Promise.resolve(this);
+    if (this.connection === "open" || this.connection === "pending") {
+      return Promise.resolve(this);
+    }
     this.#wanted = true;
-    this.#opening ??= this.#runOpen();
-    return this.#opening;
+    if (this.#opening) return this.#opening;
+    if (this.state === "disconnected") {
+      // The spec resolves open() on a disconnected port into "pending" without asking
+      // the system, so the Studio's post-open state check can report the unplug.
+      this.connection = "pending";
+      return Promise.resolve(this);
+    }
+    const opening = this.#runOpen();
+    this.#opening = opening;
+    // Clear only this run's marker: a later open() may have started a fresh run while
+    // this one was releasing a cancelled open.
+    void opening.then(
+      () => {
+        if (this.#opening === opening) this.#opening = undefined;
+      },
+      () => {
+        if (this.#opening === opening) this.#opening = undefined;
+      },
+    );
+    return opening;
   }
 
   async #runOpen(): Promise<this> {
-    try {
-      if (!this.#holding) {
-        this.#holding = true;
-        try {
-          await this.deps.native.acquire(this.type, this.id);
-        } catch (error) {
-          this.#holding = false;
-          throw error;
-        }
+    if (!this.#holding) {
+      this.#holding = true;
+      try {
+        await this.deps.native.acquire(this.type, this.id);
+      } catch (error) {
+        this.#holding = false;
+        throw new DOMException(describeError(error), "NotAllowedError");
       }
-      if (!this.#wanted) {
-        // close() ran while the native open was in flight; never expose this object
-        // as open, and drop the reference so the native connection is not leaked.
-        await this.#releaseHeld();
-        return this;
-      }
-      this.connection = "open";
-      this.onOpen();
-      return this;
-    } finally {
-      this.#opening = undefined;
     }
+    if (!this.#wanted) {
+      // close() ran while the native open was in flight; never expose this object
+      // as open, and drop the reference so the native connection is not leaked.
+      // A fresh open() must not reuse this run while it waits for the close command.
+      this.#opening = undefined;
+      await this.#releaseHeld();
+      return this;
+    }
+    this.connection = "open";
+    this.onOpen();
+    return this;
   }
 
   async close(): Promise<this> {
     this.#wanted = false;
-    if (this.connection !== "open") return this;
+    if (this.connection === "closed") return this;
     this.connection = "closed";
     await this.#releaseHeld();
     return this;
+  }
+
+  /** The port list dropped this id: an open object becomes pending, keeping its reference. */
+  prepareForDisconnect(): void {
+    if (this.connection === "open") this.connection = "pending";
+  }
+
+  /** The port list shows this id again: a pending object closes and releases first. */
+  settlePending(): void {
+    if (this.connection !== "pending") return;
+    this.#wanted = false;
+    this.connection = "closed";
+    void this.#releaseHeld().catch(() => {});
   }
 
   async #releaseHeld(): Promise<void> {
@@ -286,6 +328,7 @@ export class MidiOutputPort extends MidiPort {
     if (this.state !== "connected") {
       throw new DOMException("MIDI port is disconnected", "InvalidStateError");
     }
+    if (this.connection === "closed") void this.open().catch(() => {});
     this.deps.queue.send(this.id, bytes, timestamp);
   }
 
@@ -345,11 +388,8 @@ export interface PortRegistry {
   applyPortList(list: PortList): void;
 }
 
-export function createPortRegistry(
-  inputs: Omit<PortRegistryDeps, "native">,
-): PortRegistry {
-  const native = createNativeConnections(inputs);
-  const deps: PortRegistryDeps = { ...inputs, native };
+export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
+  const { native } = deps;
   const ports = new Map<string, PortDescriptor>();
   // Weak refs: an access the caller dropped must be collectable, and a dead ref is
   // pruned on the next list.
@@ -408,6 +448,16 @@ export function createPortRegistry(
     }
 
     for (const access of live) access.refresh(ports.values(), deps);
+    // The connection change is set on every object before any statechange, so one
+    // event per object already shows both fields.
+    for (const descriptor of changed) {
+      for (const access of live) {
+        const port = access.portFor(descriptor.type, descriptor.id);
+        if (!port) continue;
+        if (descriptor.state === "disconnected") port.prepareForDisconnect();
+        else port.settlePending();
+      }
+    }
     // Each access hears about the change on its own port object first, then on the
     // access; the maps are already current when either handler runs.
     for (const descriptor of changed) {

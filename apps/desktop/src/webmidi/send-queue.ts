@@ -1,8 +1,11 @@
 import type { Invoke } from "./create-web-midi";
+import { describeError } from "./ports";
 
-type QueuedMessage =
+type QueuedBase =
   | { id: string; bytes: number[]; timestamp: number | undefined }
   | { id: string; clear: true };
+
+type QueuedMessage = QueuedBase & { gate?: Promise<void> };
 
 export interface SendQueue {
   send(id: string, bytes: number[], timestamp?: number): void;
@@ -13,12 +16,19 @@ export interface SendQueueDeps {
   invoke: Invoke;
   clock: { now(): number; timeOrigin: number };
   log(message: string): void;
+  /** The native output open in flight for an id, if any. */
+  pendingOpen?(id: string): Promise<void> | undefined;
 }
 
 // One queue for every output. Each batch is a single midi_send, and the next batch
 // waits for it, so Rust sees messages in send()/clear() order and at most one
 // midi_send is in flight.
-export function createSendQueue({ invoke, clock, log }: SendQueueDeps): SendQueue {
+export function createSendQueue({
+  invoke,
+  clock,
+  log,
+  pendingOpen,
+}: SendQueueDeps): SendQueue {
   let queue: QueuedMessage[] = [];
   let pumping = false;
 
@@ -34,6 +44,35 @@ export function createSendQueue({ invoke, clock, log }: SendQueueDeps): SendQueu
   const pump = async (): Promise<void> => {
     pumping = true;
     while (queue.length > 0) {
+      // Rust fails midi_send for an id with no open connection, so every queued
+      // message waits for its own id's open. Since the whole queue is one batch,
+      // every output waits for the opens of the others too.
+      const settled = new Set<Promise<void>>();
+      for (;;) {
+        for (const entry of queue) {
+          if (!entry.gate) entry.gate = pendingOpen?.(entry.id);
+        }
+        const gate = queue.find((entry) => entry.gate && !settled.has(entry.gate))?.gate;
+        if (!gate) break;
+        settled.add(gate);
+        const outcome = await gate.then(
+          () => {
+            for (const entry of queue) if (entry.gate === gate) entry.gate = undefined;
+            return undefined;
+          },
+          (error: unknown) => ({ error }),
+        );
+        if (outcome) {
+          // Drop only the messages that were waiting on this open. Messages queued
+          // after the failure belong to a fresh open and must keep their place.
+          const failedId = queue.find((entry) => entry.gate === gate)?.id;
+          queue = queue.filter((entry) => entry.gate !== gate);
+          if (failedId !== undefined) {
+            log(`output open failed id=${failedId}: ${describeError(outcome.error)}`);
+          }
+        }
+      }
+
       const batch = queue;
       queue = [];
       try {
@@ -48,8 +87,8 @@ export function createSendQueue({ invoke, clock, log }: SendQueueDeps): SendQueu
     pumping = false;
   };
 
-  const enqueue = (entry: QueuedMessage): void => {
-    queue.push(entry);
+  const enqueue = (entry: QueuedBase): void => {
+    queue.push({ ...entry, gate: pendingOpen?.(entry.id) });
     if (!pumping) void pump();
   };
 

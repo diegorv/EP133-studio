@@ -1,0 +1,556 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createWebMidi, type PortList, type WebMidiDeps } from "../create-web-midi";
+import {
+  createFakeChannels,
+  createFakeClock,
+  createFakeInvoke,
+  createFakePortSource,
+  flushMicrotasks,
+  type Responder,
+} from "./fakes";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function harness(options: { respond?: Responder; initial?: PortList } = {}) {
+  const fakeInvoke = createFakeInvoke(options.respond);
+  const channels = createFakeChannels();
+  const fakeClock = createFakeClock();
+  const log = vi.fn();
+  const portSource = createFakePortSource(options.initial);
+  const deps: WebMidiDeps = {
+    invoke: fakeInvoke.invoke,
+    createChannel: channels.createChannel,
+    clock: fakeClock.clock,
+    log,
+    ports: portSource.source,
+  };
+  return { deps, fakeInvoke, channels, clock: fakeClock, log, portSource };
+}
+
+const twoPorts: PortList = {
+  inputs: [{ id: "in1", name: "EP-133" }],
+  outputs: [{ id: "out1", name: "EP-133" }],
+};
+
+const empty: PortList = { inputs: [], outputs: [] };
+
+function callsForId(h: ReturnType<typeof harness>, command: string, id: string) {
+  return h.fakeInvoke.callsFor(command).filter((call) => call.args?.id === id);
+}
+
+async function expectRejection(
+  promise: Promise<unknown>,
+  name: string,
+  message: string,
+): Promise<void> {
+  const reason = await promise.then(
+    () => {
+      throw new Error("expected the promise to reject");
+    },
+    (error: unknown) => error,
+  );
+  expect(reason).toBeInstanceOf(DOMException);
+  expect((reason as DOMException).name).toBe(name);
+  expect((reason as DOMException).message).toBe(message);
+}
+
+function expectThrow(run: () => void, name: string, message: string): void {
+  let thrown: unknown;
+  try {
+    run();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(DOMException);
+  expect((thrown as DOMException).name).toBe(name);
+  expect((thrown as DOMException).message).toBe(message);
+}
+
+function messagesOf(call: { args?: Record<string, unknown> }) {
+  return (call.args as { messages: unknown[] }).messages;
+}
+
+describe("error mapping", () => {
+  it("rejects requestMIDIAccess with InvalidStateError when the port source fails", async () => {
+    const h = harness();
+    h.deps.ports = {
+      sync: async () => {
+        throw "CoreMIDI: client creation failed";
+      },
+    };
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+
+    await expectRejection(
+      requestMIDIAccess(),
+      "InvalidStateError",
+      "CoreMIDI: client creation failed",
+    );
+    await expectRejection(
+      requestMIDIAccess({ sysex: true }),
+      "InvalidStateError",
+      "CoreMIDI: client creation failed",
+    );
+  });
+
+  it("rejects every waiting output open with NotAllowedError when the native open fails", async () => {
+    const h = harness({ initial: twoPorts });
+    h.fakeInvoke.hold("midi_open_output");
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const a = await requestMIDIAccess();
+    const b = await requestMIDIAccess();
+    const aOutput = a.outputs.get("out1")!;
+    const bOutput = b.outputs.get("out1")!;
+
+    const first = aOutput.open();
+    const second = bOutput.open();
+    expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(1);
+
+    h.fakeInvoke.rejectNext("MIDI output not found");
+    await expectRejection(first, "NotAllowedError", "MIDI output not found");
+    await expectRejection(second, "NotAllowedError", "MIDI output not found");
+    expect(aOutput.connection).toBe("closed");
+    expect(bOutput.connection).toBe("closed");
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
+  });
+
+  it("rejects an input open with NotAllowedError when the native open fails", async () => {
+    const h = harness({ initial: twoPorts });
+    h.fakeInvoke.hold("midi_open_input");
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const input = access.inputs.get("in1")!;
+
+    const opening = input.open();
+    expect(h.fakeInvoke.callsFor("midi_open_input")).toHaveLength(1);
+
+    h.fakeInvoke.rejectNext("MIDI input not found");
+    await expectRejection(opening, "NotAllowedError", "MIDI input not found");
+    expect(input.connection).toBe("closed");
+    expect(h.fakeInvoke.callsFor("midi_close_input")).toHaveLength(0);
+  });
+
+  it("ignores an open failure through onmidimessage without an unhandled rejection", async () => {
+    const h = harness({ initial: twoPorts });
+    h.fakeInvoke.hold("midi_open_input");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { requestMIDIAccess } = createWebMidi(h.deps);
+      const access = await requestMIDIAccess();
+      const input = access.inputs.get("in1")!;
+
+      expect(() => {
+        input.onmidimessage = () => {};
+      }).not.toThrow();
+      h.fakeInvoke.rejectNext("MIDI input not found");
+      await flushMicrotasks();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(unhandled).toEqual([]);
+      expect(input.connection).toBe("closed");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("throws InvalidStateError and opens nothing when sending on a disconnected output", async () => {
+    const h = harness({
+      initial: { inputs: [], outputs: [{ id: "out1", name: "EP-133" }] },
+    });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    h.portSource.apply(empty);
+
+    expect(output.state).toBe("disconnected");
+    expectThrow(() => output.send([1, 2, 3]), "InvalidStateError", "MIDI port is disconnected");
+    await flushMicrotasks();
+
+    expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(0);
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+  });
+});
+
+describe("implicit open on send", () => {
+  it("opens a closed output implicitly and keeps the batch in send order", async () => {
+    const h = harness({
+      initial: {
+        inputs: [],
+        outputs: [
+          { id: "A", name: "A" },
+          { id: "B", name: "B" },
+        ],
+      },
+    });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const a = access.outputs.get("A")!;
+    const b = access.outputs.get("B")!;
+    await b.open();
+    h.fakeInvoke.hold("midi_open_output");
+
+    a.send([0xa1]);
+    b.send([0xb1]);
+    a.send([0xa2]);
+    await flushMicrotasks();
+
+    expect(callsForId(h, "midi_open_output", "A")).toHaveLength(1);
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+    expect(a.connection).toBe("closed");
+    expect(b.connection).toBe("open");
+
+    h.fakeInvoke.resolveNext();
+    await flushMicrotasks(12);
+
+    const sends = h.fakeInvoke.callsFor("midi_send");
+    expect(sends).toHaveLength(1);
+    expect(messagesOf(sends[0]!)).toEqual([
+      { id: "A", bytes: [0xa1], atMs: null },
+      { id: "B", bytes: [0xb1], atMs: null },
+      { id: "A", bytes: [0xa2], atMs: null },
+    ]);
+    expect(a.connection).toBe("open");
+
+    await a.close();
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(1);
+    expect(h.fakeInvoke.callsFor("midi_close_output")[0]?.args).toEqual({ id: "A" });
+  });
+
+  it("drops a failed implicit open's messages once and opens again on the next send", async () => {
+    const h = harness({
+      initial: {
+        inputs: [],
+        outputs: [
+          { id: "A", name: "A" },
+          { id: "B", name: "B" },
+        ],
+      },
+    });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const a = access.outputs.get("A")!;
+    const b = access.outputs.get("B")!;
+    await b.open();
+    h.fakeInvoke.hold("midi_open_output");
+
+    a.send([0xa1]);
+    b.send([0xb1]);
+    a.send([0xa2]);
+    await flushMicrotasks();
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    h.fakeInvoke.rejectNext("MIDI output not found");
+    await flushMicrotasks(12);
+
+    const carried = h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf);
+    expect(carried).toEqual([{ id: "B", bytes: [0xb1], atMs: null }]);
+    const failures = h.log.mock.calls
+      .map(([message]) => message as string)
+      .filter((message) => message.startsWith("output open failed"));
+    expect(failures).toEqual(["output open failed id=A: MIDI output not found"]);
+    expect(a.connection).toBe("closed");
+
+    a.send([0xa3]);
+    expect(callsForId(h, "midi_open_output", "A")).toHaveLength(2);
+    h.fakeInvoke.resolveNext();
+    await flushMicrotasks(12);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "B", bytes: [0xb1], atMs: null },
+      { id: "A", bytes: [0xa3], atMs: null },
+    ]);
+  });
+
+  it("waits for both ids when one of two in-flight opens fails", async () => {
+    const h = harness({
+      initial: {
+        inputs: [],
+        outputs: [
+          { id: "A", name: "A" },
+          { id: "B", name: "B" },
+        ],
+      },
+    });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const a = access.outputs.get("A")!;
+    const b = access.outputs.get("B")!;
+    h.fakeInvoke.hold("midi_open_output");
+
+    a.send([0xa1]);
+    b.send([0xb1]);
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_open_output", "A")).toHaveLength(1);
+    expect(callsForId(h, "midi_open_output", "B")).toHaveLength(1);
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    h.fakeInvoke.rejectNext("MIDI output not found");
+    await flushMicrotasks(12);
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    h.fakeInvoke.resolveNext();
+    await flushMicrotasks(12);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "B", bytes: [0xb1], atMs: null },
+    ]);
+    expect(a.connection).toBe("closed");
+    expect(b.connection).toBe("open");
+  });
+});
+
+describe("pending connection state", () => {
+  it("marks open ports pending when they disappear and keeps their reference", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const other = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    const input = access.inputs.get("in1")!;
+    const otherOutput = other.outputs.get("out1")!;
+    await output.open();
+    await input.open();
+
+    const events: Array<{ target: string; state: string; connection: string }> = [];
+    const record = (target: string) => (event: Event) => {
+      const port = (event as Event & { port: { state: string; connection: string } }).port;
+      events.push({ target, state: port.state, connection: port.connection });
+    };
+    input.addEventListener("statechange", record("input port"));
+    output.addEventListener("statechange", record("output port"));
+    access.addEventListener("statechange", record("access"));
+
+    h.portSource.apply(empty);
+
+    expect(output.state).toBe("disconnected");
+    expect(output.connection).toBe("pending");
+    expect(input.state).toBe("disconnected");
+    expect(input.connection).toBe("pending");
+    expect(otherOutput.connection).toBe("closed");
+    expect(events).toEqual([
+      { target: "input port", state: "disconnected", connection: "pending" },
+      { target: "access", state: "disconnected", connection: "pending" },
+      { target: "output port", state: "disconnected", connection: "pending" },
+      { target: "access", state: "disconnected", connection: "pending" },
+    ]);
+
+    const opens = h.fakeInvoke.callsFor("midi_open_output").length;
+    await expect(output.open()).resolves.toBe(output);
+    expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(opens);
+    expectThrow(() => output.send([1]), "InvalidStateError", "MIDI port is disconnected");
+    await flushMicrotasks();
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
+    expect(h.fakeInvoke.callsFor("midi_close_input")).toHaveLength(0);
+  });
+
+  it("closes a pending output and invokes the native close only with the last reference", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const a = await requestMIDIAccess();
+    const b = await requestMIDIAccess();
+    const aOutput = a.outputs.get("out1")!;
+    const bOutput = b.outputs.get("out1")!;
+    await aOutput.open();
+    await bOutput.open();
+    h.portSource.apply(empty);
+
+    expect(aOutput.connection).toBe("pending");
+    expect(bOutput.connection).toBe("pending");
+    await aOutput.close();
+    expect(aOutput.connection).toBe("closed");
+    expect(bOutput.connection).toBe("pending");
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
+
+    await bOutput.close();
+    expect(bOutput.connection).toBe("closed");
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(1);
+    await bOutput.close();
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(1);
+  });
+
+  it("closes pending ports and releases them before the return statechange", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    const input = access.inputs.get("in1")!;
+    await output.open();
+    await input.open();
+    h.portSource.apply(empty);
+    expect(output.connection).toBe("pending");
+    expect(input.connection).toBe("pending");
+
+    const seen: Array<{
+      target: string;
+      state: string;
+      connection: string;
+      closes: number;
+    }> = [];
+    const record = (target: string, command: string) => (event: Event) => {
+      const port = (event as Event & { port: { state: string; connection: string } }).port;
+      seen.push({
+        target,
+        state: port.state,
+        connection: port.connection,
+        closes: h.fakeInvoke.callsFor(command).length,
+      });
+    };
+    input.addEventListener("statechange", record("input port", "midi_close_input"));
+    output.addEventListener("statechange", record("output port", "midi_close_output"));
+
+    h.portSource.apply(twoPorts);
+
+    expect(seen).toEqual([
+      { target: "input port", state: "connected", connection: "closed", closes: 1 },
+      { target: "output port", state: "connected", connection: "closed", closes: 1 },
+    ]);
+    expect(output.state).toBe("connected");
+    expect(output.connection).toBe("closed");
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(1);
+    expect(h.fakeInvoke.callsFor("midi_close_input")).toHaveLength(1);
+
+    const opens = callsForId(h, "midi_open_output", "out1").length;
+    output.send([0x01]);
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(opens + 1);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "out1", bytes: [0x01], atMs: null },
+    ]);
+  });
+
+  it("opens a closed disconnected output as pending without invoking anything", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    h.portSource.apply(empty);
+    expect(output.state).toBe("disconnected");
+    expect(output.connection).toBe("closed");
+
+    await expect(output.open()).resolves.toBe(output);
+    expect(output.connection).toBe("pending");
+    expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(0);
+
+    h.portSource.apply(twoPorts);
+    expect(output.state).toBe("connected");
+    expect(output.connection).toBe("closed");
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
+  });
+
+  it("fires no statechange for a connection change alone", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    const events: string[] = [];
+    output.addEventListener("statechange", () => events.push("port"));
+    access.addEventListener("statechange", () => events.push("access"));
+
+    await output.open();
+    await output.close();
+    await output.open();
+
+    expect(events).toEqual([]);
+  });
+});
+
+describe("native connection races", () => {
+  it("starts a fresh open when a cancelled open is still releasing", async () => {
+    const h = harness({ initial: twoPorts });
+    h.fakeInvoke.hold("midi_open_output");
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+
+    const opening = output.open();
+    await output.close();
+    h.fakeInvoke.hold("midi_close_output");
+    h.fakeInvoke.resolveNext();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    const second = output.open();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(1);
+
+    h.fakeInvoke.resolveNext();
+    await expect(second).resolves.toBe(output);
+    await expect(opening).resolves.toBe(output);
+    expect(output.connection).toBe("open");
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+  });
+
+  it("waits for the pending native close before reopening the same object", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    await output.open();
+
+    h.fakeInvoke.hold("midi_close_output");
+    const closing = output.close();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    const opening = output.open();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(1);
+
+    h.fakeInvoke.resolveNext();
+    await expect(opening).resolves.toBe(output);
+    await expect(closing).resolves.toBe(output);
+    expect(output.connection).toBe("open");
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+  });
+
+  it("waits for the pending native close before another access opens the id", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const a = await requestMIDIAccess();
+    const b = await requestMIDIAccess();
+    const aOutput = a.outputs.get("out1")!;
+    const bOutput = b.outputs.get("out1")!;
+    await aOutput.open();
+
+    h.fakeInvoke.hold("midi_close_output");
+    const closing = aOutput.close();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    const opening = bOutput.open();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(1);
+
+    h.fakeInvoke.resolveNext();
+    await expect(opening).resolves.toBe(bOutput);
+    await expect(closing).resolves.toBe(aOutput);
+    expect(bOutput.connection).toBe("open");
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+  });
+
+  it("propagates a rejected native close and opens again afterwards", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    await output.open();
+
+    const failure = new Error("MIDI close failed");
+    h.fakeInvoke.hold("midi_close_output");
+    const closing = output.close();
+    await flushMicrotasks();
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+    h.fakeInvoke.rejectNext(failure);
+
+    await expect(closing).rejects.toBe(failure);
+    expect(output.connection).toBe("closed");
+
+    await expect(output.open()).resolves.toBe(output);
+    expect(output.connection).toBe("open");
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+  });
+});

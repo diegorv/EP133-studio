@@ -67,7 +67,7 @@ describe("createWebMidi", () => {
     expect(other.sysexEnabled).toBe(false);
   });
 
-  it("rejects with the same error when the port source sync fails", async () => {
+  it("rejects with InvalidStateError when the port source sync fails", async () => {
     const failure = new Error("sync failed");
     const h = harness();
     h.deps.ports = {
@@ -77,7 +77,10 @@ describe("createWebMidi", () => {
     };
     const { requestMIDIAccess } = createWebMidi(h.deps);
 
-    await expect(requestMIDIAccess()).rejects.toBe(failure);
+    const rejection = await requestMIDIAccess().catch((error: unknown) => error);
+    expect(rejection).toBeInstanceOf(DOMException);
+    expect((rejection as DOMException).name).toBe("InvalidStateError");
+    expect((rejection as DOMException).message).toBe("sync failed");
   });
 
   it("starts one poll interval from the first requestMIDIAccess", async () => {
