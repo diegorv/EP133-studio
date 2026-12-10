@@ -21,29 +21,207 @@ pub struct OutMessage {
     pub clear: bool,
 }
 
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Lateness {
+/// Upper-inclusive bucket edges in microseconds; a value in `(previous, edge]` lands in `edge`'s
+/// bucket, and a final overflow bucket holds anything above the last edge.
+const BUCKET_EDGES_US: [u64; 8] = [250, 500, 1_000, 2_000, 3_000, 5_000, 10_000, 20_000];
+const BUCKET_COUNT: usize = BUCKET_EDGES_US.len() + 1;
+
+/// Lateness samples in microseconds. Upper-inclusive edges make `p99 = 3 ms` mean that 99% of the
+/// samples were at most 3 ms.
+#[derive(Default)]
+pub struct Histogram {
     count: u64,
     total_us: u64,
     max_us: u64,
+    /// One count per edge in [`BUCKET_EDGES_US`], then the overflow bucket.
+    buckets: [u64; BUCKET_COUNT],
 }
 
-impl Lateness {
-    pub fn add(&mut self, late_us: u64) {
+impl Histogram {
+    pub fn add(&mut self, value_us: u64) {
         self.count = self.count.saturating_add(1);
-        self.total_us = self.total_us.saturating_add(late_us);
-        self.max_us = self.max_us.max(late_us);
+        self.total_us = self.total_us.saturating_add(value_us);
+        self.max_us = self.max_us.max(value_us);
+        let bucket = BUCKET_EDGES_US
+            .iter()
+            .position(|&edge| value_us <= edge)
+            .unwrap_or(BUCKET_EDGES_US.len());
+        self.buckets[bucket] = self.buckets[bucket].saturating_add(1);
+    }
+
+    /// The smallest upper edge whose cumulative count reaches `ceil(q * count)`, capped at the max.
+    /// `None` when nothing was sampled.
+    pub fn percentile(&self, q: f64) -> Option<u64> {
+        if self.count == 0 {
+            return None;
+        }
+        let rank = ((q * self.count as f64).ceil() as u64).max(1);
+        let mut cumulative = 0;
+        for (bucket, &edge) in BUCKET_EDGES_US.iter().enumerate() {
+            cumulative += self.buckets[bucket];
+            if cumulative >= rank {
+                return Some(edge.min(self.max_us));
+            }
+        }
+        Some(self.max_us)
+    }
+
+    pub fn snapshot(&self) -> HistogramSnapshot {
+        HistogramSnapshot {
+            count: self.count,
+            total_us: self.total_us,
+            max_us: self.max_us,
+            p50_us: self.percentile(0.5),
+            p99_us: self.percentile(0.99),
+            buckets: self.buckets,
+        }
     }
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Stats {
-    /// Scheduler thread: deadline to actual send.
-    pub scheduled: Lateness,
+pub struct HistogramSnapshot {
+    count: u64,
+    total_us: u64,
+    max_us: u64,
+    /// `None` when the histogram is empty.
+    p50_us: Option<u64>,
+    /// `None` when the histogram is empty.
+    p99_us: Option<u64>,
+    /// One count per bucket, overflow last.
+    buckets: [u64; BUCKET_COUNT],
+}
+
+/// One series' window and cumulative histograms. Every sample goes into both; only `roll` clears
+/// the window.
+#[derive(Default)]
+struct Series {
+    window: Histogram,
+    session: Histogram,
+}
+
+impl Series {
+    fn add(&mut self, value_us: u64) {
+        self.window.add(value_us);
+        self.session.add(value_us);
+    }
+
+    fn roll(&mut self) -> HistogramSnapshot {
+        std::mem::take(&mut self.window).snapshot()
+    }
+}
+
+/// The four lateness series, as a snapshot. Names are stable: 52, 55, 56 and HC-33 read them.
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesSet {
+    /// Deadline to the `now` `drain_due` received.
+    wake: HistogramSnapshot,
+    /// Deadline to just before each sink send, on a fresh clock read per entry.
+    send: HistogramSnapshot,
+    /// Scheduled time already passed when a batch arrived, measured in Rust.
+    late_on_arrival: HistogramSnapshot,
     /// Page to Rust, one way: batch sentMs to command start.
-    pub ipc: Lateness,
+    ipc: HistogramSnapshot,
+}
+
+impl SeriesSet {
+    pub fn is_empty(&self) -> bool {
+        self.wake.count == 0
+            && self.send.count == 0
+            && self.late_on_arrival.count == 0
+            && self.ipc.count == 0
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsSnapshot {
+    window: SeriesSet,
+    session: SeriesSet,
+}
+
+#[derive(Default)]
+pub struct Stats {
+    wake: Series,
+    send: Series,
+    late_on_arrival: Series,
+    ipc: Series,
+}
+
+impl Stats {
+    fn add_wake(&mut self, value_us: u64) {
+        self.wake.add(value_us);
+    }
+
+    fn add_send(&mut self, value_us: u64) {
+        self.send.add(value_us);
+    }
+
+    fn add_late_on_arrival(&mut self, value_us: u64) {
+        self.late_on_arrival.add(value_us);
+    }
+
+    fn add_ipc(&mut self, value_us: u64) {
+        self.ipc.add(value_us);
+    }
+
+    fn roll(&mut self) -> SeriesSet {
+        SeriesSet {
+            wake: self.wake.roll(),
+            send: self.send.roll(),
+            late_on_arrival: self.late_on_arrival.roll(),
+            ipc: self.ipc.roll(),
+        }
+    }
+
+    fn snapshot(&self) -> StatsSnapshot {
+        StatsSnapshot {
+            window: SeriesSet {
+                wake: self.wake.window.snapshot(),
+                send: self.send.window.snapshot(),
+                late_on_arrival: self.late_on_arrival.window.snapshot(),
+                ipc: self.ipc.window.snapshot(),
+            },
+            session: self.session(),
+        }
+    }
+
+    fn session(&self) -> SeriesSet {
+        SeriesSet {
+            wake: self.wake.session.snapshot(),
+            send: self.send.session.snapshot(),
+            late_on_arrival: self.late_on_arrival.session.snapshot(),
+            ipc: self.ipc.session.snapshot(),
+        }
+    }
+}
+
+/// One `lateness <scope> ...` line naming all four series. Empty series print as `<name> n=0`, and
+/// milliseconds keep the POC's two decimals.
+pub fn summary_line(scope: &str, series: &SeriesSet) -> String {
+    let parts = [
+        ("wake", &series.wake),
+        ("send", &series.send),
+        ("late_on_arrival", &series.late_on_arrival),
+        ("ipc", &series.ipc),
+    ]
+    .map(|(name, histogram)| format_histogram(name, histogram));
+    format!("lateness {scope} {}", parts.join(" | "))
+}
+
+fn format_histogram(name: &str, histogram: &HistogramSnapshot) -> String {
+    if histogram.count == 0 {
+        return format!("{name} n=0");
+    }
+    format!(
+        "{name} n={} mean={:.2} p50={:.2} p99={:.2} max={:.2}",
+        histogram.count,
+        histogram.total_us as f64 / histogram.count as f64 / 1000.0,
+        histogram.p50_us.unwrap_or(0) as f64 / 1000.0,
+        histogram.p99_us.unwrap_or(0) as f64 / 1000.0,
+        histogram.max_us as f64 / 1000.0,
+    )
 }
 
 /// A destination for immediate and scheduled sends.
@@ -110,16 +288,28 @@ impl Scheduler {
 
     /// Sends every queued message whose deadline is at or before `now`, in order. Sink errors are
     /// ignored here; the scheduler thread keeps running so one failed port does not stall others.
-    pub fn drain_due(&mut self, now: Instant, sink: &mut dyn Sink) {
+    pub fn drain_due(
+        &mut self,
+        now: Instant,
+        clock: &mut dyn FnMut() -> Instant,
+        sink: &mut dyn Sink,
+    ) {
         while let Some(Reverse(entry)) = self.queue.peek() {
             if entry.deadline > now {
                 break;
             }
             let Reverse(entry) = self.queue.pop().unwrap();
+            // `wake` uses the single `now` of this drain; `send` reads the clock per entry so a
+            // burst (a chord) shows each send's own lateness instead of under-reporting it.
+            let send_at = clock();
             let _ = sink.send(&entry.id, &entry.bytes);
             self.stats
-                .scheduled
-                .add(now.duration_since(entry.deadline).as_micros() as u64);
+                .add_wake(now.saturating_duration_since(entry.deadline).as_micros() as u64);
+            self.stats.add_send(
+                send_at
+                    .saturating_duration_since(entry.deadline)
+                    .as_micros() as u64,
+            );
         }
     }
 
@@ -135,16 +325,23 @@ impl Scheduler {
         messages: Vec<OutMessage>,
         now: Instant,
         now_ms: f64,
+        clock: &mut dyn FnMut() -> Instant,
         sink: &mut dyn Sink,
     ) -> Result<(), String> {
         // A due entry must go out before anything in this batch, or a new note-on can overtake the
-        // note-off it was meant to follow.
-        self.drain_due(now, &mut *sink);
+        // note-off it was meant to follow. Its samples land in `wake` and `send`, like any drain.
+        self.drain_due(now, &mut *clock, &mut *sink);
         let mut failure: Option<String> = None;
         for message in messages {
             if message.clear {
                 self.clear(&message.id);
             } else if message.at_ms.map_or(true, |at_ms| at_ms <= now_ms) {
+                // Only a scheduled message that arrived late is a lateness sample: untimed pad
+                // previews, file-protocol sends and queued messages would all land near 0 ms.
+                if let Some(at_ms) = message.at_ms {
+                    self.stats
+                        .add_late_on_arrival(((now_ms - at_ms) * 1000.0) as u64);
+                }
                 if let Err(error) = sink.send(&message.id, &message.bytes) {
                     failure.get_or_insert(error);
                 }
@@ -170,12 +367,22 @@ impl Scheduler {
     }
 
     pub fn add_ipc(&mut self, late_us: u64) {
-        self.stats.ipc.add(late_us);
+        self.stats.add_ipc(late_us);
     }
 
-    /// Returns and resets the timing counters.
-    pub fn take_stats(&mut self) -> Stats {
-        std::mem::take(&mut self.stats)
+    /// Returns the window histograms and resets them; the session histograms keep accumulating.
+    pub fn roll(&mut self) -> SeriesSet {
+        self.stats.roll()
+    }
+
+    /// A non-destructive snapshot of the window and session histograms.
+    pub fn snapshot(&self) -> StatsSnapshot {
+        self.stats.snapshot()
+    }
+
+    /// Only the cumulative session histograms, for the stats thread's second line.
+    pub fn session_snapshot(&self) -> SeriesSet {
+        self.stats.session()
     }
 }
 
@@ -192,6 +399,22 @@ mod tests {
 
     impl Sink for FakeSink {
         fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+            self.sent.push((id.to_string(), bytes.to_vec()));
+            Ok(())
+        }
+    }
+
+    /// Fails for the ids in `fail_ids`, which models a closed or unknown output.
+    struct FailingSink {
+        sent: Vec<(String, Vec<u8>)>,
+        fail_ids: Vec<&'static str>,
+    }
+
+    impl Sink for FailingSink {
+        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+            if self.fail_ids.contains(&id) {
+                return Err(format!("output {id} is not open"));
+            }
             self.sent.push((id.to_string(), bytes.to_vec()));
             Ok(())
         }
@@ -226,11 +449,15 @@ mod tests {
             msg("c", 0x03, Some(NOW_MS + 10.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut sink)
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
             .unwrap();
         assert!(sink.sent.is_empty());
 
-        scheduler.drain_due(base + Duration::from_millis(30), &mut sink);
+        scheduler.drain_due(
+            base + Duration::from_millis(30),
+            &mut Instant::now,
+            &mut sink,
+        );
 
         assert_eq!(
             sink.sent,
@@ -253,13 +480,23 @@ mod tests {
             msg("b", 0x03, Some(NOW_MS + 10.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut sink)
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
             .unwrap();
 
         scheduler
-            .send_batch(vec![clear_msg("a")], base, NOW_MS, &mut sink)
+            .send_batch(
+                vec![clear_msg("a")],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
             .unwrap();
-        scheduler.drain_due(base + Duration::from_millis(100), &mut sink);
+        scheduler.drain_due(
+            base + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
 
         assert_eq!(sink.sent, vec![("b".to_string(), vec![0x03])]);
     }
@@ -274,7 +511,7 @@ mod tests {
             msg("a", 0x02, Some(NOW_MS + 100.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut sink)
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
             .unwrap();
         assert!(sink.sent.is_empty());
 
@@ -284,6 +521,7 @@ mod tests {
                 batch,
                 base + Duration::from_millis(20),
                 NOW_MS + 20.0,
+                &mut Instant::now,
                 &mut sink,
             )
             .unwrap();
@@ -319,7 +557,7 @@ mod tests {
         ];
 
         let error = scheduler
-            .send_batch(batch, base, NOW_MS, &mut sink)
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
             .unwrap_err();
         assert!(!error.is_empty());
         assert_eq!(
@@ -332,7 +570,13 @@ mod tests {
         );
 
         scheduler
-            .send_batch(vec![msg("a", 0x05, None)], base, NOW_MS, &mut sink)
+            .send_batch(
+                vec![msg("a", 0x05, None)],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
             .unwrap();
         assert_eq!(
             sink.sent,
@@ -345,13 +589,123 @@ mod tests {
     }
 
     #[test]
-    fn lateness_saturates_instead_of_overflowing() {
-        let mut lateness = Lateness::default();
-        lateness.add(u64::MAX);
-        lateness.add(1);
-        assert_eq!(lateness.count, 2);
-        assert_eq!(lateness.total_us, u64::MAX);
-        assert_eq!(lateness.max_us, u64::MAX);
+    fn drain_continues_past_a_failing_output() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FailingSink {
+            sent: Vec::new(),
+            fail_ids: vec!["missing"],
+        };
+        let batch = vec![
+            msg("missing", 0x01, Some(NOW_MS + 10.0)),
+            msg("open", 0x02, Some(NOW_MS + 20.0)),
+        ];
+        scheduler
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .unwrap();
+
+        scheduler.drain_due(
+            base + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
+
+        assert_eq!(sink.sent, vec![("open".to_string(), vec![0x02])]);
+        assert_eq!(scheduler.next_deadline(), None);
+    }
+
+    #[test]
+    fn an_entry_due_exactly_now_is_sent() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler
+            .send_batch(
+                vec![msg("a", 0x01, Some(NOW_MS + 10.0))],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        scheduler.drain_due(
+            base + Duration::from_millis(10),
+            &mut Instant::now,
+            &mut sink,
+        );
+
+        assert_eq!(sink.sent, vec![("a".to_string(), vec![0x01])]);
+    }
+
+    #[test]
+    fn equal_deadlines_keep_send_order() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        let batch = vec![
+            msg("a", 0x01, Some(NOW_MS + 10.0)),
+            msg("b", 0x02, Some(NOW_MS + 10.0)),
+            msg("c", 0x03, Some(NOW_MS + 10.0)),
+        ];
+        scheduler
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .unwrap();
+
+        scheduler.drain_due(
+            base + Duration::from_millis(10),
+            &mut Instant::now,
+            &mut sink,
+        );
+
+        assert_eq!(
+            sink.sent,
+            vec![
+                ("a".to_string(), vec![0x01]),
+                ("b".to_string(), vec![0x02]),
+                ("c".to_string(), vec![0x03]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_immediate_send_error_does_not_stop_the_batch() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FailingSink {
+            sent: Vec::new(),
+            fail_ids: vec!["b"],
+        };
+
+        let error = scheduler
+            .send_batch(
+                vec![
+                    msg("a", 0x01, None),
+                    msg("b", 0x02, None),
+                    msg("c", 0x03, None),
+                ],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap_err();
+
+        assert!(!error.is_empty());
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("c".to_string(), vec![0x03])]
+        );
+    }
+
+    #[test]
+    fn histogram_saturates_instead_of_overflowing() {
+        let mut histogram = Histogram::default();
+        histogram.add(u64::MAX);
+        histogram.add(1);
+        assert_eq!(histogram.count, 2);
+        assert_eq!(histogram.total_us, u64::MAX);
+        assert_eq!(histogram.max_us, u64::MAX);
     }
 
     #[test]
@@ -360,6 +714,205 @@ mod tests {
         assert_eq!(
             deadline(NOW_MS + 500.0, NOW_MS, base).unwrap(),
             base + Duration::from_millis(500)
+        );
+    }
+
+    #[test]
+    fn histogram_places_values_at_the_bucket_edges() {
+        let mut histogram = Histogram::default();
+        for value in [0, 250, 251, 3_000, 3_001, 20_000, 20_001, u64::MAX] {
+            histogram.add(value);
+        }
+
+        assert_eq!(histogram.count, 8);
+        assert_eq!(histogram.max_us, u64::MAX);
+        // first bucket holds 0 and 250; overflow holds 20_001 and u64::MAX.
+        assert_eq!(histogram.buckets, [2, 1, 0, 0, 1, 1, 0, 1, 2]);
+    }
+
+    #[test]
+    fn percentiles_use_upper_edges_and_cap_at_the_max() {
+        let mut histogram = Histogram::default();
+        for _ in 0..99 {
+            histogram.add(800);
+        }
+        histogram.add(25_000);
+        assert_eq!(histogram.percentile(0.5), Some(1_000));
+        assert_eq!(histogram.percentile(0.99), Some(1_000));
+        assert_eq!(histogram.max_us, 25_000);
+
+        let mut histogram = Histogram::default();
+        for _ in 0..98 {
+            histogram.add(800);
+        }
+        histogram.add(25_000);
+        histogram.add(25_000);
+        assert_eq!(histogram.percentile(0.5), Some(1_000));
+        assert_eq!(histogram.percentile(0.99), Some(25_000));
+
+        let mut histogram = Histogram::default();
+        histogram.add(10);
+        assert_eq!(histogram.percentile(0.5), Some(10));
+        assert_eq!(histogram.percentile(0.99), Some(10));
+
+        assert_eq!(Histogram::default().percentile(0.5), None);
+        assert_eq!(Histogram::default().percentile(0.99), None);
+    }
+
+    #[test]
+    fn roll_returns_and_clears_only_the_window() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler.add_ipc(4_000);
+        scheduler.add_ipc(6_000);
+        scheduler
+            .send_batch(
+                vec![msg("a", 0x01, Some(NOW_MS - 1.0))],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        let rolled = scheduler.roll();
+
+        assert_eq!(rolled.ipc.count, 2);
+        assert_eq!(rolled.ipc.total_us, 10_000);
+        assert_eq!(rolled.ipc.max_us, 6_000);
+        assert_eq!(rolled.late_on_arrival.count, 1);
+        assert_eq!(rolled.late_on_arrival.total_us, 1_000);
+        let snapshot = scheduler.snapshot();
+        assert_eq!(snapshot.window.ipc.count, 0);
+        assert_eq!(snapshot.window.late_on_arrival.count, 0);
+        assert_eq!(snapshot.session.ipc.count, 2);
+        assert_eq!(snapshot.session.ipc.total_us, 10_000);
+        assert_eq!(snapshot.session.ipc.max_us, 6_000);
+        assert_eq!(snapshot.session.late_on_arrival.count, 1);
+
+        scheduler.add_ipc(1_000);
+        let snapshot = scheduler.snapshot();
+        assert_eq!(snapshot.window.ipc.count, 1);
+        assert_eq!(snapshot.session.ipc.count, 3);
+    }
+
+    #[test]
+    fn late_on_arrival_records_only_past_timed_messages() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        let batch = vec![
+            msg("a", 0x01, Some(NOW_MS - 2.5)),
+            msg("b", 0x02, None),
+            clear_msg("a"),
+            msg("c", 0x03, Some(NOW_MS + 100.0)),
+        ];
+
+        scheduler
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .unwrap();
+
+        let snapshot = scheduler.snapshot();
+        assert_eq!(snapshot.window.late_on_arrival.count, 1);
+        assert_eq!(snapshot.window.late_on_arrival.max_us, 2_500);
+        assert_eq!(snapshot.window.wake.count, 0);
+        assert_eq!(snapshot.window.send.count, 0);
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("b".to_string(), vec![0x02])]
+        );
+    }
+
+    #[test]
+    fn wake_uses_the_drain_now_and_send_a_fresh_clock_read_per_entry() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        let batch = vec![
+            msg("a", 0x01, Some(NOW_MS + 10.0)),
+            msg("b", 0x02, Some(NOW_MS + 10.0)),
+        ];
+        scheduler
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .unwrap();
+
+        let now = base + Duration::from_millis(13);
+        let mut times = vec![now, base + Duration::from_micros(13_500)];
+        let mut clock = || times.remove(0);
+        scheduler.drain_due(now, &mut clock, &mut sink);
+
+        let snapshot = scheduler.snapshot();
+        assert_eq!(snapshot.window.wake.count, 2);
+        assert_eq!(snapshot.window.wake.total_us, 6_000);
+        assert_eq!(snapshot.window.wake.max_us, 3_000);
+        assert_eq!(snapshot.window.send.count, 2);
+        assert_eq!(snapshot.window.send.total_us, 6_500);
+        assert_eq!(snapshot.window.send.max_us, 3_500);
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("b".to_string(), vec![0x02])]
+        );
+    }
+
+    #[test]
+    fn a_batch_leading_drain_records_wake_and_send() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler
+            .send_batch(
+                vec![msg("a", 0x01, Some(NOW_MS + 10.0))],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        let now = base + Duration::from_millis(12);
+        let mut times = vec![base + Duration::from_micros(12_500)];
+        let mut clock = || times.remove(0);
+        scheduler
+            .send_batch(
+                vec![msg("b", 0x02, None)],
+                now,
+                NOW_MS + 12.0,
+                &mut clock,
+                &mut sink,
+            )
+            .unwrap();
+
+        let snapshot = scheduler.snapshot();
+        assert_eq!(snapshot.window.wake.count, 1);
+        assert_eq!(snapshot.window.wake.max_us, 2_000);
+        assert_eq!(snapshot.window.send.count, 1);
+        assert_eq!(snapshot.window.send.max_us, 2_500);
+        assert_eq!(snapshot.window.late_on_arrival.count, 0);
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("b".to_string(), vec![0x02])]
+        );
+    }
+
+    #[test]
+    fn summary_line_formats_each_series_and_an_empty_one() {
+        let mut wake = Histogram::default();
+        wake.add(800);
+        wake.add(800);
+        let mut late_on_arrival = Histogram::default();
+        late_on_arrival.add(2_500);
+        let series = SeriesSet {
+            wake: wake.snapshot(),
+            send: HistogramSnapshot::default(),
+            late_on_arrival: late_on_arrival.snapshot(),
+            ipc: HistogramSnapshot::default(),
+        };
+
+        assert_eq!(
+            summary_line("window", &series),
+            "lateness window wake n=2 mean=0.80 p50=0.80 p99=0.80 max=0.80 | send n=0 | \
+             late_on_arrival n=1 mean=2.50 p50=2.50 p99=2.50 max=2.50 | ipc n=0"
         );
     }
 
@@ -375,7 +928,7 @@ mod tests {
         ];
 
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut sink)
+            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
             .unwrap();
 
         assert_eq!(
