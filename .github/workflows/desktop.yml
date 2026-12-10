@@ -99,3 +99,78 @@ jobs:
 
       - name: Test the desktop app crate
         run: cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+  tauri-build:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain (with wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # The desktop app is a standalone workspace with its own Cargo.lock and target/.
+      - name: Cache Cargo crates and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
+      - name: Cache wasm-bindgen CLI
+        uses: actions/cache@v4
+        with:
+          path: target/koii-wasm-tools
+          key: ${{ runner.os }}-wasm-bindgen-0.2.130
+
+      - name: Install wasm-bindgen CLI (0.2.130)
+        run: |
+          if [ ! -x target/koii-wasm-tools/bin/wasm-bindgen ]; then
+            cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli
+          fi
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the Studio
+        run: pnpm --filter @ep133/studio build
+
+      # The grep pins the relative base: the site's /studio/ base breaks the app under tauri://localhost.
+      - name: Check the Studio output
+        run: |
+          test -f apps/studio/dist/index.html
+          grep -qF 'src="./assets/' apps/studio/dist/index.html
+          ls apps/studio/dist/assets/*.wasm
+
+      # "" is the beforeBuildCommand override the pinned 2.13 CLI skips: run_hook ignores
+      # an empty script, so the Studio from the step above is what gets embedded. Use
+      # null (which removes the key) if a future CLI runs the hook anyway. A hook that
+      # runs logs "Running beforeBuildCommand", a line only the CLI prints, so the guard
+      # greps that instead of the bare word, which pnpm also echoes with the script line.
+      - name: Build the desktop app
+        run: |
+          set -o pipefail
+          pnpm --filter @ep133/desktop tauri build --config '{"build":{"beforeBuildCommand":""}}' 2>&1 | tee "$RUNNER_TEMP/tauri-build.log"
+          if grep -q 'Running beforeBuildCommand' "$RUNNER_TEMP/tauri-build.log"; then echo "::error::beforeBuildCommand ran"; exit 1; fi
+
+      # Tauri embeds frontendDist into the executable, so the hashed WASM file name
+      # shows up in the binary rather than as a loose file in the .app.
+      - name: Check the bundle embeds the Studio build
+        run: |
+          shopt -s nullglob
+          apps=(apps/desktop/src-tauri/target/release/bundle/macos/*.app)
+          test "${#apps[@]}" -eq 1
+          bin=$(find "${apps[0]}/Contents/MacOS" -type f | head -n 1)
+          for wasm in apps/studio/dist/assets/*.wasm; do grep -qaF "$(basename "$wasm")" "$bin"; done
