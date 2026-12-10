@@ -1,6 +1,6 @@
 # 28: Per-access ports and honouring sysex:false
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 3 · **Plan refs:** Phase 2, D4, D8
 
@@ -42,16 +42,20 @@ Out of scope: the Studio contract test (R6), split into its own ticket; `Invalid
 
 ## Acceptance criteria
 
-- [ ] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/` with 15's shared fakes. Each item below is at least one named vitest test.
-- [ ] Studio sequence: access A from `requestMIDIAccess({ sysex: false })`, then access B from `requestMIDIAccess({ sysex: true })`. B's input and output `open()`; `B.outputs.get(id).send([0xf0, 0x00, 0xf7])` reaches `midi_send` with those bytes; a channel payload `[0xf0, 0x01, 0xf7]` reaches a `midimessage` listener on B's input. A still lists both ports and `A.outputs.get(id).send([0xf0, 0x00, 0xf7])` throws.
-- [ ] Per-access objects: `A.inputs.get(id) !== B.inputs.get(id)`, and the same holds for outputs. Opening B's port leaves A's `connection` at `"closed"`.
-- [ ] Reference count, outputs and inputs: A and B both `open()` gives one open invoke. Closing A invokes nothing and B stays open. Closing B gives one close invoke. Two `open()` calls on different accesses before the first settles give one invoke and both resolve. A third `open()` after the last close invokes again, and for an input it calls `createChannel()` again.
-- [ ] Failed native open: with the open invoke rejected, every waiting `open()` rejects, each object stays `"closed"`, no close is invoked, and the next `open()` invokes again.
-- [ ] Fan-out: with A's and B's inputs open, one channel payload reaches listeners on both, as two `Uint8Array`s that are not the same object. An input object of a third access that is not open gets nothing. After A closes, B still receives. After B closes, `midi_close_input` is invoked once.
-- [ ] SysEx send: on a `sysex: false` access, `send([0xf0, 0x7e, 0xf7])` and `send([0x90, 60, 100, 0xf0, 0x00, 0xf7])` each throw a `DOMException` named `NotAllowedError` and invoke no `midi_send`; `send([0x90, 60, 100])` is queued. On a disconnected port of a `sysex: false` access, a SysEx send throws `NotAllowedError`.
-- [ ] SysEx receive: a payload `[0xf0, 0x01, 0xf7]` reaches an open input of a `sysex: true` access and does not reach an open input of a `sysex: false` access; `[0x90, 60, 100]` reaches both.
-- [ ] `statechange`: with A and B live, an unplug fires on A's port object, then on A, and on B's port object, then on B. Each access's `event.port` is that access's own object, and both objects already show `"disconnected"`.
-- [ ] 15's GC test still passes, plus a variant where the dropped access had opened and closed an input first.
-- [ ] 15's tests are adapted only where they assumed one object per id across accesses. No assertion is dropped or loosened.
-- [ ] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass, and 15's side-effect `grep` still prints nothing.
-- [ ] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+- [x] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/` with 15's shared fakes. Each item below is at least one named vitest test.
+- [x] Studio sequence: access A from `requestMIDIAccess({ sysex: false })`, then access B from `requestMIDIAccess({ sysex: true })`. B's input and output `open()`; `B.outputs.get(id).send([0xf0, 0x00, 0xf7])` reaches `midi_send` with those bytes; a channel payload `[0xf0, 0x01, 0xf7]` reaches a `midimessage` listener on B's input. A still lists both ports and `A.outputs.get(id).send([0xf0, 0x00, 0xf7])` throws.
+- [x] Per-access objects: `A.inputs.get(id) !== B.inputs.get(id)`, and the same holds for outputs. Opening B's port leaves A's `connection` at `"closed"`.
+- [x] Reference count, outputs and inputs: A and B both `open()` gives one open invoke. Closing A invokes nothing and B stays open. Closing B gives one close invoke. Two `open()` calls on different accesses before the first settles give one invoke and both resolve. A third `open()` after the last close invokes again, and for an input it calls `createChannel()` again.
+- [x] Failed native open: with the open invoke rejected, every waiting `open()` rejects, each object stays `"closed"`, no close is invoked, and the next `open()` invokes again.
+- [x] Fan-out: with A's and B's inputs open, one channel payload reaches listeners on both, as two `Uint8Array`s that are not the same object. An input object of a third access that is not open gets nothing. After A closes, B still receives. After B closes, `midi_close_input` is invoked once.
+- [x] SysEx send: on a `sysex: false` access, `send([0xf0, 0x7e, 0xf7])` and `send([0x90, 60, 100, 0xf0, 0x00, 0xf7])` each throw a `DOMException` named `NotAllowedError` and invoke no `midi_send`; `send([0x90, 60, 100])` is queued. On a disconnected port of a `sysex: false` access, a SysEx send throws `NotAllowedError`.
+- [x] SysEx receive: a payload `[0xf0, 0x01, 0xf7]` reaches an open input of a `sysex: true` access and does not reach an open input of a `sysex: false` access; `[0x90, 60, 100]` reaches both.
+- [x] `statechange`: with A and B live, an unplug fires on A's port object, then on A, and on B's port object, then on B. Each access's `event.port` is that access's own object, and both objects already show `"disconnected"`.
+- [x] 15's GC test still passes, plus a variant where the dropped access had opened and closed an input first.
+- [x] 15's tests are adapted only where they assumed one object per id across accesses. No assertion is dropped or loosened.
+- [x] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass, and 15's side-effect `grep` still prints nothing.
+- [x] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+
+## Comments
+
+Verified locally: 34 Vitest tests (21 existing, 13 new) pass three runs in a row, the desktop typecheck passes, both side-effect greps are clean, and `git diff --stat main` touches only `apps/desktop/src/webmidi/`. One existing test was adapted: `delivers input messages as Uint8Array to onmidimessage and addEventListener` now requests `{ sysex: true }`, because its `[0xf0, 1, 0xf7]` payload is deliberately masked on the default `sysex: false` access from this ticket on; no assertion was changed.
