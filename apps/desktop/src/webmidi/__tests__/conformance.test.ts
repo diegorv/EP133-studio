@@ -707,6 +707,10 @@ describe("a port that disappears while its native open is in flight", () => {
       { id: "out1", bytes: [0x01], atMs: null },
     ]);
     expect(output.connection).toBe("open");
+
+    // The pending object tracked its reference: closing it releases the connection.
+    await output.close();
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
   });
 
   it("settles an input as pending, silent, then reopens it on a new channel when the port returns", async () => {
@@ -747,6 +751,10 @@ describe("a port that disappears while its native open is in flight", () => {
     h.channels.channels[1]!.onmessage([0x90, 3, 4]);
     expect(received).toHaveLength(1);
     expect(input.connection).toBe("open");
+
+    // The pending object tracked its reference: closing it releases the connection.
+    await input.close();
+    expect(callsForId(h, "midi_close_input", "in1")).toHaveLength(1);
   });
 });
 

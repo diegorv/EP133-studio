@@ -513,3 +513,131 @@ it("reopens a held connection whose access was dropped before the port returned"
   expect(output.connection).toBe("open");
 });
 
+
+describe("a reopen that settles after the port went away again", () => {
+  it("G1: closes the orphaned reopen of an output whose holder closed in a statechange handler", async () => {
+    const h = harness({ initial: outputOnly });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    await output.open();
+    h.portSource.apply(empty);
+
+    h.fakeInvoke.hold("midi_open_output");
+    h.portSource.apply(outputOnly);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+
+    access.addEventListener("statechange", () => {
+      if (output.state === "disconnected") void output.close();
+    });
+    h.portSource.apply(empty);
+    expect(output.connection).toBe("closed");
+
+    h.fakeInvoke.resolveNext();
+    h.fakeInvoke.release();
+    await flushMicrotasks(12);
+    h.portSource.apply(outputOnly);
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    const next = await requestMIDIAccess();
+    const reopened = next.outputs.get("out1")!;
+    await reopened.open();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(3);
+    expect(reopened.connection).toBe("open");
+  });
+
+  it("G1 input: closes the orphaned reopen and its channel stops delivering", async () => {
+    const h = harness({ initial: inputOnly });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const input = access.inputs.get("in1")!;
+    await input.open();
+    h.portSource.apply(empty);
+
+    h.fakeInvoke.hold("midi_open_input");
+    h.portSource.apply(inputOnly);
+    expect(callsForId(h, "midi_open_input", "in1")).toHaveLength(2);
+    expect(h.channels.channels).toHaveLength(2);
+
+    access.addEventListener("statechange", () => {
+      if (input.state === "disconnected") void input.close();
+    });
+    h.portSource.apply(empty);
+    expect(input.connection).toBe("closed");
+
+    h.fakeInvoke.resolveNext();
+    h.fakeInvoke.release();
+    await flushMicrotasks(12);
+    h.portSource.apply(inputOnly);
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_close_input", "in1")).toHaveLength(1);
+
+    const next = await requestMIDIAccess();
+    const reopened = next.inputs.get("in1")!;
+    const received = vi.fn();
+    reopened.addEventListener("midimessage", received);
+    await reopened.open();
+    expect(callsForId(h, "midi_open_input", "in1")).toHaveLength(3);
+    expect(h.channels.channels).toHaveLength(3);
+
+    h.channels.channels[1]!.onmessage([0x90, 60, 1]);
+    expect(received).not.toHaveBeenCalled();
+    h.channels.channels[2]!.onmessage([0x90, 61, 2]);
+    expect(received).toHaveBeenCalledOnce();
+  });
+
+  it("G2: closes the orphaned reopen of an object opened while disconnected", async () => {
+    const h = harness({ initial: outputOnly });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    h.portSource.apply(empty);
+    await output.open();
+    expect(output.connection).toBe("pending");
+    expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(0);
+
+    h.fakeInvoke.hold("midi_open_output");
+    h.portSource.apply(outputOnly);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(1);
+    h.portSource.apply(empty);
+
+    h.fakeInvoke.resolveNext();
+    h.fakeInvoke.release();
+    await flushMicrotasks(12);
+    await output.close();
+    h.portSource.apply(outputOnly);
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    await output.open();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+    expect(output.connection).toBe("open");
+  });
+
+  it("G3: closes the held reopen when the object closed and the port returned without a reopen", async () => {
+    const h = harness({ initial: outputOnly });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    await output.open();
+    h.portSource.apply(empty);
+
+    h.fakeInvoke.hold("midi_open_output");
+    h.portSource.apply(outputOnly);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+    h.portSource.apply(empty);
+    await output.close();
+    h.portSource.apply(outputOnly);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+
+    h.fakeInvoke.resolveNext();
+    h.fakeInvoke.release();
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_close_output", "out1")).toHaveLength(1);
+
+    await output.open();
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(3);
+    expect(output.connection).toBe("open");
+  });
+});

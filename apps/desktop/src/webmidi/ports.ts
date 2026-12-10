@@ -568,8 +568,11 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     const { type, id } = descriptor;
     // The id can disappear (or disappear and return again) while the open is held:
     // generation moves on, so this return leaves its objects pending and fires nothing.
+    // A reopen nobody holds any more (its holders closed meanwhile) must still be closed,
+    // or the next open of this id would reuse a connection made before the unplug.
     if (descriptor.state !== "connected" || descriptor.generation !== generation) {
       for (const { pending } of entries) pending.drop();
+      await native.closeIfUnheld(type, id);
       return;
     }
     if (outcome.opened) {
