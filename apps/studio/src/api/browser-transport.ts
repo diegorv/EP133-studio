@@ -1,5 +1,5 @@
 import { type GroupId, padToNote } from "@ep133/core/device";
-import { appendDebugLines, debugLog } from "./debug-log";
+import { appendDebugLines, debugLog, isDebugLogEnabled } from "./debug-log";
 import type { BackupFile, DevicePad, Job, JobResult, PageMessage, WorkerMessage } from "./ep133/messages";
 import { CommandError } from "./transport";
 
@@ -92,6 +92,7 @@ export class BrowserTransport {
               const worker = new Worker(new URL("./ep133/worker.ts", import.meta.url), {
                 type: "module",
               });
+              worker.postMessage({ type: "debug", enabled: isDebugLogEnabled() } satisfies PageMessage);
               const session: Session = {
                 worker,
                 output,

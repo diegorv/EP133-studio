@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserTransport } from "../browser-transport";
+import { debugLine } from "../debug-log";
 import type { WorkerMessage } from "../ep133/messages";
 
 class MockPort extends EventTarget {
@@ -63,7 +64,10 @@ function browser() {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("BrowserTransport", () => {
   it("sends MIDI only after the worker verifies the selected pad", async () => {
@@ -132,6 +136,58 @@ describe("BrowserTransport", () => {
     reply({ type: "unexpected-frames", count: 5, windowMs: 2000 });
 
     expect(onUnexpectedFrames).not.toHaveBeenCalled();
+  });
+
+  it("tells the Worker that logging is off before the first job", async () => {
+    const { workerMessage, reply } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    await transport.connect();
+
+    expect(workerMessage).toHaveBeenNthCalledWith(1, { type: "debug", enabled: false });
+
+    const samples = transport.readSamples(vi.fn());
+    expect(workerMessage).toHaveBeenNthCalledWith(
+      2,
+      { type: "run", id: 1, job: { kind: "directory", metadata: true } },
+      [],
+    );
+    reply({ type: "done", id: 1, result: { kind: "directory", sounds: [], chunkBytes: 0 } });
+    await samples;
+    transport.disconnect();
+  });
+
+  it("tells the Worker that logging is on when a host sink is installed", async () => {
+    vi.stubGlobal("__ep133DebugSink", vi.fn());
+    const { workerMessage } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    await transport.connect();
+
+    expect(workerMessage).toHaveBeenNthCalledWith(1, { type: "debug", enabled: true });
+    transport.disconnect();
+  });
+
+  it("tells the Worker that logging is on in development mode without a sink", async () => {
+    vi.stubEnv("MODE", "development");
+    const { workerMessage } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    await transport.connect();
+
+    expect(workerMessage).toHaveBeenNthCalledWith(1, { type: "debug", enabled: true });
+    transport.disconnect();
+  });
+
+  it("hands a Worker log line to a host sink", async () => {
+    const sink = vi.fn();
+    vi.stubGlobal("__ep133DebugSink", sink);
+    const { reply } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    await transport.connect();
+
+    const line = debugLine("worker", "hello from the Worker");
+    reply({ type: "log", line });
+    transport.disconnect();
+
+    await vi.waitFor(() => expect(sink).toHaveBeenCalledWith(expect.arrayContaining([line])));
   });
 
   it("rejects an in-flight upload on USB loss and releases the session after closing the ports", async () => {

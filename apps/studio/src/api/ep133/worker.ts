@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { PAD_KEYS } from "@ep133/core/device";
-import { debugLine, isDebugLogEnabled, summarize } from "../debug-log";
+import { summarize } from "../debug-log";
 import { type BackupChecksums, toCrc, verifyBackupFiles } from "./backup";
 import { captureBackup, type SampleReadCheckpoint } from "./capture-backup";
 import {
@@ -50,6 +50,7 @@ import {
   UNEXPECTED_FRAME_THRESHOLD,
   UNEXPECTED_FRAME_WINDOW_MS,
 } from "./unexpected-frames";
+import { createWorkerTrace } from "./worker-trace";
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
 const wasm = init().then(() => new FileProtocol());
@@ -69,8 +70,10 @@ function notify(message: WorkerMessage) {
   }
 }
 
+const workerTrace = createWorkerTrace(notify);
+
 function trace(message: string) {
-  if (isDebugLogEnabled()) notify({ type: "log", line: debugLine("worker", message) });
+  workerTrace.trace(message);
 }
 
 function progress(message: string, bytes?: { done: number; total: number }) {
@@ -127,13 +130,13 @@ function exchange(
 ) {
   signal.throwIfAborted();
   const frame = protocol.start(payload);
-  const request = isDebugLogEnabled() ? file_describe_request(payload) : "";
+  const request = workerTrace.enabled() ? file_describe_request(payload) : "";
   const sentAt = performance.now();
   trace(`-> ${request}`);
   return new Promise<Uint8Array>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
     function finish(reply?: Uint8Array, error?: unknown) {
-      if (isDebugLogEnabled()) {
+      if (workerTrace.enabled()) {
         const ms = Math.round(performance.now() - sentAt);
         trace(
           reply !== undefined
@@ -583,6 +586,10 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
 }
 
 scope.onmessage = ({ data }: MessageEvent<PageMessage>) => {
+  if (data.type === "debug") {
+    workerTrace.setEnabled(data.enabled);
+    return;
+  }
   if (data.type === "frame") {
     handleFrame(data.bytes, { receive, counter: unexpectedFrames, trace, notify });
     return;

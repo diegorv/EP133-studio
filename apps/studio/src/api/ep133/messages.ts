@@ -101,7 +101,8 @@ export type JobResult =
 export type PageMessage =
   | { type: "run"; id: number; job: Job }
   | { type: "frame"; bytes: Uint8Array }
-  | { type: "cancel" };
+  | { type: "cancel" }
+  | { type: "debug"; enabled: boolean };
 
 export type WorkerMessage =
   | { type: "send"; bytes: Uint8Array<ArrayBuffer> }
