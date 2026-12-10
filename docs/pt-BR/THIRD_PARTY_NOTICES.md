@@ -6,6 +6,8 @@
 
 O código próprio do **koko.133studio** está sob a licença MIT em [LICENSE](../../LICENSE). Ele se baseia nos projetos open source abaixo.
 
+O koko.133studio é um fork do [EP-133 Studio](https://github.com/Loosand/EP133-studio), de Loosand.
+
 ## mcp-koii (base upstream)
 
 O **koko.133studio** evoluiu a partir de [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
