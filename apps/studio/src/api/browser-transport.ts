@@ -22,6 +22,7 @@ interface Session {
 
 export interface BrowserTransportOptions {
   onMidiMessage?: (bytes: Uint8Array) => void;
+  onUnexpectedFrames?: (report: { count: number; windowMs: number }) => void;
 }
 
 const EP133 = /ep[\s–-]*133|k\.o|ko[\s-]*ii/i;
@@ -330,6 +331,12 @@ export class BrowserTransport {
   private handleMessage(session: Session, output: MIDIOutput, data: WorkerMessage): void {
     if (data.type === "log") {
       appendDebugLines([data.line]);
+      return;
+    }
+    if (data.type === "unexpected-frames") {
+      // A terminated Worker can still deliver a message queued before terminate().
+      if (this.session === session)
+        this.options?.onUnexpectedFrames?.({ count: data.count, windowMs: data.windowMs });
       return;
     }
     const pending = session.pending;

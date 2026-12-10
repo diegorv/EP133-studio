@@ -43,6 +43,13 @@ import {
   type Sound,
   type WorkerMessage,
 } from "./messages";
+import {
+  createFrameCounter,
+  handleFrame,
+  UNEXPECTED_FRAME_GRACE_MS,
+  UNEXPECTED_FRAME_THRESHOLD,
+  UNEXPECTED_FRAME_WINDOW_MS,
+} from "./unexpected-frames";
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
 const wasm = init().then(() => new FileProtocol());
@@ -74,6 +81,12 @@ function progress(message: string, bytes?: { done: number; total: number }) {
 let operation: AbortController | undefined;
 let receive: ((bytes: Uint8Array) => void) | undefined;
 let captured: { token: string; checksums: BackupChecksums } | undefined;
+const unexpectedFrames = createFrameCounter({
+  threshold: UNEXPECTED_FRAME_THRESHOLD,
+  windowMs: UNEXPECTED_FRAME_WINDOW_MS,
+  graceMs: UNEXPECTED_FRAME_GRACE_MS,
+  now: () => performance.now(),
+});
 
 function silence<T>(
   duration: number,
@@ -88,6 +101,7 @@ function silence<T>(
       clearTimeout(timer);
       receive = undefined;
       signal.removeEventListener("abort", abort);
+      if (error !== undefined) unexpectedFrames.startGrace();
       if (error === undefined) resolve();
       else reject(error);
     };
@@ -131,6 +145,8 @@ function exchange(
       receive = undefined;
       signal.removeEventListener("abort", abort);
       protocol.cancel();
+      // A reply can still arrive after a failed exchange; it is a late reply, not interference.
+      if (reply === undefined) unexpectedFrames.startGrace();
       if (reply !== undefined) resolve(reply);
       else reject(error);
     }
@@ -568,12 +584,12 @@ async function run(job: Job, signal: AbortSignal): Promise<JobResult> {
 
 scope.onmessage = ({ data }: MessageEvent<PageMessage>) => {
   if (data.type === "frame") {
-    if (receive) receive(data.bytes);
-    else trace(`ignored frame from the EP-133 (${data.bytes.length} bytes)`);
+    handleFrame(data.bytes, { receive, counter: unexpectedFrames, trace, notify });
     return;
   }
   if (data.type === "cancel") {
     trace("cancel: device session ended");
+    unexpectedFrames.startGrace();
     captured = undefined;
     operation?.abort(new Error("Device session ended"));
     return;

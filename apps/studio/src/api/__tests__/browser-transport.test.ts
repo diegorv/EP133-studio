@@ -109,6 +109,31 @@ describe("BrowserTransport", () => {
     transport.disconnect();
   });
 
+  it("forwards unexpected frame reports even when no job is pending", async () => {
+    const { reply } = browser();
+    const onUnexpectedFrames = vi.fn();
+    const transport = new BrowserTransport(vi.fn(), { onUnexpectedFrames });
+    await transport.connect();
+
+    reply({ type: "unexpected-frames", count: 5, windowMs: 2000 });
+
+    expect(onUnexpectedFrames).toHaveBeenCalledOnce();
+    expect(onUnexpectedFrames).toHaveBeenCalledWith({ count: 5, windowMs: 2000 });
+    transport.disconnect();
+  });
+
+  it("drops unexpected frame reports from a terminated Worker", async () => {
+    const { reply } = browser();
+    const onUnexpectedFrames = vi.fn();
+    const transport = new BrowserTransport(vi.fn(), { onUnexpectedFrames });
+    await transport.connect();
+
+    transport.disconnect();
+    reply({ type: "unexpected-frames", count: 5, windowMs: 2000 });
+
+    expect(onUnexpectedFrames).not.toHaveBeenCalled();
+  });
+
   it("rejects an in-flight upload on USB loss and releases the session after closing the ports", async () => {
     const { access, input, output, workerMessage, terminate, held, reply } = browser();
     const onDisconnect = vi.fn();
