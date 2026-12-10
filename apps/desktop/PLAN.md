@@ -401,9 +401,12 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - `NSMicrophoneUsageDescription`.
 - An icon from `tauri icon`.
 - **Minimum logging, so this phase can be verified.**
-  - A Rust appender writes to `~/Library/Logs/<identifier>/`.
-  - The POC polyfill's log lines go to it through `invoke` instead of the Vite endpoint, which does
-    not exist under `tauri://`.
+  - `tauri-plugin-log` with its default LogDir target writes the log file to
+    `~/Library/Logs/com.diegorv.koko.133studio/`: 5 MB per file, and a full file is renamed to
+    `koko.133studio_<date>.log`, keeping the newest five. The plugin's `with_extension` makes the
+    active file `koko.log`, not `koko.133studio.log`.
+  - The POC polyfill's probe line goes to it through the `log_lines` command instead of the Vite
+    endpoint, which does not exist under `tauri://`.
   - Phase 2 rebuilds this on top of the factory.
 - **Port ids.** Log the `midir` port ids on every poll. One unplug and replug in this phase's hardware
   run shows whether the ids change across a replug, which phase 2 needs to reopen a port that comes
@@ -471,7 +474,7 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   by name.
 - Fire `statechange` on the port as well as on the access.
 - Use the monotonic clock offset from D7.
-- Send log lines through `invoke` to the Rust log file, replacing the phase 1 stopgap.
+- Send log lines through `invoke` to `log_lines`, the Rust log file, replacing the phase 1 stopgap.
 
 **Scope, Rust:**
 
@@ -484,7 +487,8 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   records sends that take the immediate path with a deadline already past. So no p50 or p99 exists
   today. The histogram must also record those late immediate-path sends, and keep a per-session total
   next to the 5 s window, or the p50, p99 and max that phase 2 asks for cannot be produced.
-- The log appender from phase 1, now fed by the factory instead of the stopgap, so it is built once.
+- The log appender from phase 1 (tauri-plugin-log's LogDir target, fed through `log_lines`), now fed
+  by the factory instead of the stopgap, so it is built once.
 
 **Acceptance:**
 

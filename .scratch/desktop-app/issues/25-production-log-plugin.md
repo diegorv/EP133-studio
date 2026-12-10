@@ -1,6 +1,6 @@
 # 25: Production log file through tauri-plugin-log, with a log path for page lines
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 3 · **Plan refs:** Phase 1, Phase 2, D4
 
@@ -53,11 +53,27 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, including the `log_lines` test, which fails without the command
-- [ ] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -i tauri --depth 0` prints `tauri v2.13.x`, and `git diff --exit-code -- Cargo.lock` passes at the repo root
-- [ ] `capabilities/default.json` is unchanged. If 23 has landed, single-instance is the first `.plugin(...)` and the log plugin the second
-- [ ] After `pnpm tauri build`, open the .app from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running, wait for the connect screen and quit. `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` then has a new startup line with the log folder, and a `page` line with the webview probe text (`isSecureContext=`, `locks=`)
-- [ ] `pnpm tauri dev` from `apps/desktop` prints the startup line on the terminal, and appends the startup and `page` lines to the same file
-- [ ] Rotation: set `LOG_MAX_BYTES` to `500` locally, run `pnpm tauri dev` twice, and `ls ~/Library/Logs/com.diegorv.koko.133studio/` shows the active file and at least one `koko.133studio_<date>.log`. Restore the constant; the committed value is `5_000_000`
-- [ ] `run_scheduler` contains no `log` macro call and carries the comment on why. `grep -nE 'println!|eprintln!' apps/desktop/src-tauri/src/*.rs` prints nothing
-- [ ] The README "Logs" section and the PLAN.md Phase 1 and Phase 2 logging bullets name the plugin, the file path, the rotation and `log_lines`
+- [x] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, including the `log_lines` test, which fails without the command
+- [x] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -i tauri --depth 0` prints `tauri v2.13.x`, and `git diff --exit-code -- Cargo.lock` passes at the repo root
+- [x] `capabilities/default.json` is unchanged. If 23 has landed, single-instance is the first `.plugin(...)` and the log plugin the second
+- [x] After `pnpm tauri build`, open the .app from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running, wait for the connect screen and quit. `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` then has a new startup line with the log folder, and a `page` line with the webview probe text (`isSecureContext=`, `locks=`) — see Comments: the real file is `koko.log`
+- [x] `pnpm tauri dev` from `apps/desktop` prints the startup line on the terminal, and appends the startup and `page` lines to the same file
+- [x] Rotation: set `LOG_MAX_BYTES` to `500` locally, run `pnpm tauri dev` twice, and `ls ~/Library/Logs/com.diegorv.koko.133studio/` shows the active file and at least one `koko.133studio_<date>.log`. Restore the constant; the committed value is `5_000_000`
+- [x] `run_scheduler` contains no `log` macro call and carries the comment on why. `grep -nE 'println!|eprintln!' apps/desktop/src-tauri/src/*.rs` prints nothing
+- [x] The README "Logs" section and the PLAN.md Phase 1 and Phase 2 logging bullets name the plugin, the file path, the rotation and `log_lines`
+
+## Comments
+
+Verified:
+
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: 3 passed. The `log_lines` test first failed to compile (`no log_lines in the root`). After it passed, mutating the target to `page-mutation` made it fail (`left: []`), then the mutation was reverted.
+- `tauri-plugin-log 2.10.2` resolves with `tauri v2.13.0`; the root `Cargo.lock` is untouched, `apps/desktop/src-tauri/Cargo.lock` carries the new packages.
+- `capabilities/default.json` unchanged; single-instance is still the first `.plugin(...)`, the log plugin the second.
+- Release: `pnpm tauri build` with `CARGO_TARGET_DIR` shared, then the `.app` binary started directly (PID checked with `ps -o pid,command`), 10 s, then `kill` by that PID. The bundle is at `$CARGO_TARGET_DIR/release/bundle/macos/koko.133studio.app`, not under `src-tauri/target`. `koko.log` gained the startup line with the log folder and the `page` probe line (`isSecureContext=true locks=true`). The process was never connected to the device.
+- Dev: `pnpm tauri dev`, startup and `page` lines appeared on the terminal and in the same file. Stopped by SIGTERM to the run's process group after checking every member's command line (pnpm, tauri.js, Vite, the app); the group was started by this session, and its PGID was read from the pnpm PID. Port 5175 was free before each run and free afterwards.
+- Rotation: `LOG_MAX_BYTES = 500`, two `pnpm tauri dev` runs, folder then held `koko.log` and `koko.133studio_2026-12-10_20-19-01.log`, `..._20-19-02.log`, `..._20-19-39.log`. Restored to `5_000_000`; `git diff` shows only `+const LOG_MAX_BYTES: u128 = 5_000_000;`.
+- `grep -nE 'println!|eprintln!' apps/desktop/src-tauri/src/*.rs` prints nothing; `run_scheduler` has only the explanatory doc comment.
+
+Actual log file names seen: active `koko.log`, rotated `koko.133studio_<YYYY-MM-DD_HH-MM-SS>.log` (e.g. `koko.133studio_2026-12-10_20-19-01.log`). The ticket expected `koko.133studio.log`; the plugin builds the active path with `Path::with_extension("log")`, which replaces the extension after the last dot, so `koko` + `133studio` collapses to `koko.log`. Docs and the README tail command use the real name; the rotated names keep the full prefix.
+
+Reasoned, not tested: the plugin's five-file retention beyond the observed rotation; `app_log_dir()` erroring; `window.__TAURI__` missing or the invoke rejecting in `polyfill.js`; a `log` call before the plugin's setup. The test installs a capturing logger with `log::set_logger(&STATIC)` rather than `set_boxed_logger`, because the latter needs log's non-default `alloc` feature; the assertion (two info records, target `page`, same text and order) is the one the ticket asks for.

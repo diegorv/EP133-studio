@@ -13,10 +13,13 @@ use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 const CLIENT: &str = "koko.133studio";
 const MAIN_WINDOW: &str = "main";
+/// Cap per log file. Rotation renames a full file instead of deleting it, so hardware-run evidence
+/// survives.
+const LOG_MAX_BYTES: u128 = 5_000_000;
 
 static CLIENTS_CREATED: AtomicU64 = AtomicU64::new(0);
 
-/// Counts a successful CoreMIDI client creation; nothing installs a logger yet.
+/// Counts a successful CoreMIDI client creation.
 fn count_client(purpose: &str) {
     let total = CLIENTS_CREATED.fetch_add(1, Ordering::Relaxed) + 1;
     log::info!("CoreMIDI client created: {purpose} (total {total})");
@@ -193,6 +196,18 @@ fn midi_stats(bridge: State<Bridge>) -> Stats {
     bridge.outputs.0.lock().unwrap().scheduler.take_stats()
 }
 
+/// Logs page lines, one record per entry, in call order. A sync command, like the `midi_*` ones, so
+/// calls are handled in the order they arrive; each entry is one line with no trailing newline.
+#[tauri::command]
+fn log_lines(lines: Vec<String>) {
+    for line in lines {
+        log::info!(target: "page", "{line}");
+    }
+}
+
+/// No `log` macro here: the plugin writes on the calling thread, and this function holds the outputs
+/// mutex for its whole loop, so a log call would be file I/O under the lock. Its counters leave
+/// through `midi_stats` instead.
 fn run_scheduler(shared: SharedOutputs) {
     let (lock, wake) = &*shared;
     let mut outputs = lock.lock().unwrap();
@@ -227,6 +242,16 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        // Defaults kept: Stdout, the LogDir file under ~/Library/Logs/<identifier>/, its format and
+        // UTC timestamps. KeepSome renames a full file to koko.133studio_<date>.log instead of
+        // deleting it, so a hardware run keeps its evidence.
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .max_file_size(LOG_MAX_BYTES)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))
+                .build(),
+        )
         .manage(Bridge { outputs, inputs: Mutex::default(), enumerator: Mutex::default() })
         .invoke_handler(tauri::generate_handler![
             midi_ports,
@@ -236,8 +261,18 @@ fn main() {
             midi_close_output,
             midi_send,
             midi_stats,
+            log_lines,
         ])
         .setup(|app| {
+            let log_dir = app.path().app_log_dir().map_or_else(
+                |error| format!("unavailable: {error}"),
+                |dir| dir.display().to_string(),
+            );
+            log::info!(
+                "{} {} starting, log folder {log_dir}",
+                app.package_info().name,
+                app.package_info().version
+            );
             WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("koko.133studio")
                 .inner_size(1440.0, 900.0)
@@ -252,8 +287,9 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::get_or_create;
+    use super::{get_or_create, log_lines};
     use std::cell::Cell;
+    use std::sync::Mutex;
 
     #[test]
     fn a_second_call_reuses_the_created_enumerator() {
@@ -267,6 +303,51 @@ mod tests {
         assert_eq!(*get_or_create(&mut slot, || create()).unwrap(), 7);
         assert_eq!(calls.get(), 1);
         assert_eq!(slot, Some(7));
+    }
+
+    /// The page records `log_lines` forwards, as `(level, message)`. `log` allows one logger per
+    /// process, so this module installs its own and no other test may.
+    static PAGE_RECORDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+    struct PageCapture;
+
+    impl log::Log for PageCapture {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.target() == "page"
+        }
+
+        fn log(&self, record: &log::Record) {
+            if record.target() == "page" {
+                PAGE_RECORDS
+                    .lock()
+                    .unwrap()
+                    .push((record.level().to_string(), record.args().to_string()));
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    static PAGE_CAPTURE: PageCapture = PageCapture;
+
+    #[test]
+    fn log_lines_forwards_each_entry_as_one_page_record_in_order() {
+        static INSTALL: std::sync::Once = std::sync::Once::new();
+        INSTALL.call_once(|| {
+            log::set_logger(&PAGE_CAPTURE).expect("install the capturing logger");
+            log::set_max_level(log::LevelFilter::Info);
+        });
+        PAGE_RECORDS.lock().unwrap().clear();
+
+        log_lines(vec!["first page line".into(), "second page line".into()]);
+
+        assert_eq!(
+            *PAGE_RECORDS.lock().unwrap(),
+            [
+                ("INFO".to_string(), "first page line".to_string()),
+                ("INFO".to_string(), "second page line".to_string()),
+            ]
+        );
     }
 
     #[test]

@@ -15,11 +15,12 @@
     }).catch(() => {});
 
   addEventListener("DOMContentLoaded", () => {
-    log(
+    const message =
       `webview probe: isSecureContext=${window.isSecureContext} locks=${Boolean(navigator.locks)} ` +
-        `Worker=${typeof Worker} WebAssembly=${typeof WebAssembly} ` +
-        `nativeWebMidi=${nativeWebMidi} ua=${navigator.userAgent}`,
-    );
+      `Worker=${typeof Worker} WebAssembly=${typeof WebAssembly} ` +
+      `nativeWebMidi=${nativeWebMidi} ua=${navigator.userAgent}`;
+    log(message);
+    window.__TAURI__.core.invoke("log_lines", { lines: [message] }).catch(() => {});
   });
 
   const nativeWebMidi = Boolean(navigator.requestMIDIAccess);
