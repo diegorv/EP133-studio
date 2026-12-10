@@ -58,6 +58,10 @@ export function createSendQueue({ invoke, clock, log }: SendQueueDeps): SendQueu
       enqueue({ id, bytes, timestamp });
     },
     clear(id) {
+      // Clearing is keyed by port id, not by output object, because Rust schedules
+      // and clears per id: this drops queued timed messages for that id from every
+      // access, page-side and in Rust. A close that is not the last for its id
+      // invokes nothing, so a second access's scheduled messages keep playing.
       // Drop this output's not-yet-sent messages with a truthy timestamp; untimed
       // messages and other outputs' messages stay. A clear entry has no timestamp,
       // so it survives its own filter.

@@ -284,7 +284,7 @@ describe("createWebMidi", () => {
   it("delivers input messages as Uint8Array to onmidimessage and addEventListener", async () => {
     const h = harness({ initial: { inputs: [{ id: "in1", name: "In" }], outputs: [] } });
     const { requestMIDIAccess } = createWebMidi(h.deps);
-    const access = await requestMIDIAccess();
+    const access = await requestMIDIAccess({ sysex: true });
     const input = access.inputs.get("in1")!;
 
     const onmidimessage = vi.fn();

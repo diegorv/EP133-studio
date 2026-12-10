@@ -10,10 +10,147 @@ export interface PortRegistryDeps {
   createChannel(): { onmessage: (bytes: number[]) => void };
   log(message: string): void;
   queue: SendQueue;
+  native: NativeConnections;
+}
+
+interface PortDescriptor {
+  type: PortType;
+  id: string;
+  name: string;
+  state: PortState;
 }
 
 interface PortStateChangeEvent extends Event {
   port?: MidiPort;
+}
+
+interface InputSink {
+  readonly id: string;
+  readonly connection: PortConnection;
+  deliver(bytes: number[]): void;
+}
+
+interface NativeConnection {
+  type: PortType;
+  id: string;
+  open: boolean;
+  /** Port objects that hold this connection: one file handle for Rust, many objects. */
+  holders: number;
+  opening?: Promise<void>;
+  closing?: Promise<void>;
+  channel?: { onmessage: (bytes: number[]) => void };
+  subscribers: Set<InputSink>;
+}
+
+export interface NativeConnections {
+  acquire(type: PortType, id: string): Promise<void>;
+  release(type: PortType, id: string): Promise<void>;
+  addInputSink(sink: InputSink): void;
+  removeInputSink(sink: InputSink): void;
+}
+
+// Rust keeps one connection per port id (`midi_open_input`/`midi_open_output` insert
+// into a map keyed by id, so a second open replaces the first), while every access
+// needs its own port objects. This record is the single native connection for a
+// type and id, reference counted by the port objects that have it open. It is kept
+// separate from the per-access objects because 49 reopens through it and 50 marks
+// every access's object for an id disconnected.
+export function createNativeConnections(
+  deps: Pick<PortRegistryDeps, "invoke" | "createChannel">,
+): NativeConnections {
+  const records = new Map<string, NativeConnection>();
+
+  const recordFor = (type: PortType, id: string): NativeConnection => {
+    const key = `${type}:${id}`;
+    let record = records.get(key);
+    if (!record) {
+      record = { type, id, open: false, holders: 0, subscribers: new Set() };
+      records.set(key, record);
+    }
+    return record;
+  };
+
+  const fanOut = (record: NativeConnection, bytes: number[]): void => {
+    for (const sink of record.subscribers) sink.deliver(bytes);
+  };
+
+  const startOpen = (record: NativeConnection): Promise<void> => {
+    const channel = record.type === "input" ? deps.createChannel() : undefined;
+    if (channel) channel.onmessage = (bytes) => fanOut(record, bytes);
+    const opening = (async () => {
+      await deps.invoke(
+        record.type === "input" ? "midi_open_input" : "midi_open_output",
+        record.type === "input" ? { id: record.id, onMessage: channel } : { id: record.id },
+      );
+      record.open = true;
+      record.channel = channel;
+    })();
+    record.opening = opening;
+    // The next acquire must see the failure, not a settled promise.
+    void opening.then(
+      () => {
+        if (record.opening === opening) record.opening = undefined;
+      },
+      () => {
+        if (record.opening === opening) record.opening = undefined;
+      },
+    );
+    return opening;
+  };
+
+  return {
+    async acquire(type, id) {
+      const record = recordFor(type, id);
+      for (;;) {
+        if (record.open) {
+          record.holders += 1;
+          return;
+        }
+        if (record.opening) {
+          await record.opening;
+          continue;
+        }
+        if (record.closing) {
+          // A failed close must not wedge every later open on this id.
+          await record.closing.catch(() => {});
+          continue;
+        }
+        break;
+      }
+      await startOpen(record);
+      record.holders += 1;
+    },
+
+    async release(type, id) {
+      const record = recordFor(type, id);
+      if (record.holders <= 0) return;
+      record.holders -= 1;
+      if (record.holders > 0) return;
+      record.open = false;
+      record.subscribers.clear();
+      const channel = record.channel;
+      record.channel = undefined;
+      // A payload already in flight from the old channel must not reach a new one.
+      if (channel) channel.onmessage = () => {};
+      const closing = deps
+        .invoke(type === "input" ? "midi_close_input" : "midi_close_output", { id })
+        .then(() => undefined);
+      record.closing = closing;
+      try {
+        await closing;
+      } finally {
+        if (record.closing === closing) record.closing = undefined;
+      }
+    },
+
+    addInputSink(sink) {
+      recordFor("input", sink.id).subscribers.add(sink);
+    },
+
+    removeInputSink(sink) {
+      records.get(`input:${sink.id}`)?.subscribers.delete(sink);
+    },
+  };
 }
 
 export abstract class MidiPort extends EventTarget {
@@ -24,58 +161,100 @@ export abstract class MidiPort extends EventTarget {
   readonly version = "";
   state: PortState = "connected";
   connection: PortConnection = "closed";
-  private opening: Promise<this> | undefined;
+  protected readonly sysexEnabled: boolean;
   protected readonly deps: PortRegistryDeps;
+  #wanted = false;
+  #holding = false;
+  #opening: Promise<this> | undefined;
 
-  constructor(type: PortType, id: string, name: string, deps: PortRegistryDeps) {
+  constructor(
+    type: PortType,
+    id: string,
+    name: string,
+    sysexEnabled: boolean,
+    deps: PortRegistryDeps,
+  ) {
     super();
     this.type = type;
     this.id = id;
     this.name = name;
+    this.sysexEnabled = sysexEnabled;
     this.deps = deps;
   }
 
   open(): Promise<this> {
     if (this.connection === "open") return Promise.resolve(this);
-    this.opening ??= this.openPort()
-      .then(() => {
-        this.connection = "open";
+    this.#wanted = true;
+    this.#opening ??= this.#runOpen();
+    return this.#opening;
+  }
+
+  async #runOpen(): Promise<this> {
+    try {
+      if (!this.#holding) {
+        this.#holding = true;
+        try {
+          await this.deps.native.acquire(this.type, this.id);
+        } catch (error) {
+          this.#holding = false;
+          throw error;
+        }
+      }
+      if (!this.#wanted) {
+        // close() ran while the native open was in flight; never expose this object
+        // as open, and drop the reference so the native connection is not leaked.
+        await this.#releaseHeld();
         return this;
-      })
-      .finally(() => {
-        this.opening = undefined;
-      });
-    return this.opening;
+      }
+      this.connection = "open";
+      this.onOpen();
+      return this;
+    } finally {
+      this.#opening = undefined;
+    }
   }
 
   async close(): Promise<this> {
+    this.#wanted = false;
     if (this.connection !== "open") return this;
     this.connection = "closed";
-    await this.deps.invoke(
-      this.type === "input" ? "midi_close_input" : "midi_close_output",
-      { id: this.id },
-    );
+    await this.#releaseHeld();
     return this;
   }
 
-  protected abstract openPort(): Promise<unknown>;
-}
-
-export class MidiInputPort extends MidiPort {
-  #handler: ((event: Event) => void) | null = null;
-
-  constructor(id: string, name: string, deps: PortRegistryDeps) {
-    super("input", id, name, deps);
+  async #releaseHeld(): Promise<void> {
+    if (!this.#holding) return;
+    this.#holding = false;
+    this.onRelease();
+    await this.deps.native.release(this.type, this.id);
   }
 
-  protected openPort(): Promise<unknown> {
-    const channel = this.deps.createChannel();
-    channel.onmessage = (bytes) => {
-      const event = new Event("midimessage") as Event & { data: Uint8Array };
-      event.data = new Uint8Array(bytes);
-      this.dispatchEvent(event);
-    };
-    return this.deps.invoke("midi_open_input", { id: this.id, onMessage: channel });
+  protected onOpen(): void {}
+  protected onRelease(): void {}
+}
+
+export class MidiInputPort extends MidiPort implements InputSink {
+  #handler: ((event: Event) => void) | null = null;
+
+  constructor(id: string, name: string, sysexEnabled: boolean, deps: PortRegistryDeps) {
+    super("input", id, name, sysexEnabled, deps);
+  }
+
+  deliver(bytes: number[]): void {
+    if (this.connection !== "open") return;
+    // The spec masks SysEx silently for an access that did not ask for it.
+    if (bytes[0] === 0xf0 && !this.sysexEnabled) return;
+    const event = new Event("midimessage") as Event & { data: Uint8Array };
+    event.data = new Uint8Array(bytes);
+    this.dispatchEvent(event);
+  }
+
+  protected onOpen(): void {
+    this.deps.native.addInputSink(this);
+  }
+
+  protected onRelease(): void {
+    this.deps.native.removeInputSink(this);
   }
 
   get onmidimessage(): ((event: Event) => void) | null {
@@ -93,19 +272,21 @@ export class MidiInputPort extends MidiPort {
 }
 
 export class MidiOutputPort extends MidiPort {
-  constructor(id: string, name: string, deps: PortRegistryDeps) {
-    super("output", id, name, deps);
-  }
-
-  protected openPort(): Promise<unknown> {
-    return this.deps.invoke("midi_open_output", { id: this.id });
+  constructor(id: string, name: string, sysexEnabled: boolean, deps: PortRegistryDeps) {
+    super("output", id, name, sysexEnabled, deps);
   }
 
   send(data: ArrayLike<number>, timestamp?: number): void {
+    const bytes = Array.from(data);
+    // The spec checks SysEx permission before the port's state, so a disconnected
+    // output of a sysex:false access reports NotAllowedError, not InvalidStateError.
+    if (!this.sysexEnabled && bytes.includes(0xf0)) {
+      throw new DOMException("SysEx is not enabled for this MIDI access", "NotAllowedError");
+    }
     if (this.state !== "connected") {
       throw new DOMException("MIDI port is disconnected", "InvalidStateError");
     }
-    this.deps.queue.send(this.id, Array.from(data), timestamp);
+    this.deps.queue.send(this.id, bytes, timestamp);
   }
 
   clear(): void {
@@ -117,30 +298,59 @@ export class MidiAccess extends EventTarget {
   sysexEnabled: boolean;
   readonly inputs = new Map<string, MidiInputPort>();
   readonly outputs = new Map<string, MidiOutputPort>();
+  // Every object this access has seen, including disconnected ones: within an
+  // access an id always maps to the same object across an unplug and replug.
+  readonly #objects = new Map<string, MidiPort>();
 
   constructor(sysexEnabled: boolean) {
     super();
     this.sysexEnabled = sysexEnabled;
   }
 
-  fill(ports: Iterable<MidiPort>): void {
+  portFor(type: PortType, id: string): MidiPort | undefined {
+    return this.#objects.get(`${type}:${id}`);
+  }
+
+  refresh(descriptors: Iterable<PortDescriptor>, deps: PortRegistryDeps): void {
+    const all = [...descriptors];
+    for (const descriptor of all) {
+      const key = `${descriptor.type}:${descriptor.id}`;
+      let port = this.#objects.get(key);
+      if (!port) {
+        port =
+          descriptor.type === "input"
+            ? new MidiInputPort(descriptor.id, descriptor.name, this.sysexEnabled, deps)
+            : new MidiOutputPort(descriptor.id, descriptor.name, this.sysexEnabled, deps);
+        this.#objects.set(key, port);
+      }
+      port.name = descriptor.name;
+      port.state = descriptor.state;
+    }
+
     this.inputs.clear();
     this.outputs.clear();
-    for (const port of ports) {
-      if (port.state !== "connected") continue;
-      if (port instanceof MidiInputPort) this.inputs.set(port.id, port);
-      else if (port instanceof MidiOutputPort) this.outputs.set(port.id, port);
+    for (const descriptor of all) {
+      if (descriptor.state !== "connected") continue;
+      const port = this.#objects.get(`${descriptor.type}:${descriptor.id}`)!;
+      if (port instanceof MidiInputPort) this.inputs.set(descriptor.id, port);
+      else if (port instanceof MidiOutputPort) this.outputs.set(descriptor.id, port);
     }
   }
 }
 
 export interface PortRegistry {
+  /** The native record, for the tickets that reopen or fail ports across accesses. */
+  native: NativeConnections;
   registerAccess(access: MidiAccess): void;
   applyPortList(list: PortList): void;
 }
 
-export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
-  const ports = new Map<string, MidiPort>();
+export function createPortRegistry(
+  inputs: Omit<PortRegistryDeps, "native">,
+): PortRegistry {
+  const native = createNativeConnections(inputs);
+  const deps: PortRegistryDeps = { ...inputs, native };
+  const ports = new Map<string, PortDescriptor>();
   // Weak refs: an access the caller dropped must be collectable, and a dead ref is
   // pruned on the next list.
   const accesses = new Set<WeakRef<MidiAccess>>();
@@ -152,32 +362,29 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
   };
 
   const applyPortList = (list: PortList): void => {
-    const changed: MidiPort[] = [];
+    const changed: PortDescriptor[] = [];
     const seen = new Set<string>();
 
     const applyType = (type: PortType, items: { id: string; name: string }[]): void => {
       for (const { id, name } of items) {
         const key = `${type}:${id}`;
         seen.add(key);
-        const port = ports.get(key);
-        if (!port) {
-          const created =
-            type === "input"
-              ? new MidiInputPort(id, name, deps)
-              : new MidiOutputPort(id, name, deps);
+        const descriptor = ports.get(key);
+        if (!descriptor) {
+          const created: PortDescriptor = { type, id, name, state: "connected" };
           ports.set(key, created);
           changed.push(created);
           deps.log(`port ${type} appeared id=${id} name="${name}"`);
           continue;
         }
-        if (port.name !== name) {
-          deps.log(`port ${type} renamed id=${id} name="${port.name}" -> "${name}"`);
-          port.name = name;
+        if (descriptor.name !== name) {
+          deps.log(`port ${type} renamed id=${id} name="${descriptor.name}" -> "${name}"`);
+          descriptor.name = name;
         }
-        if (port.state !== "connected") {
-          port.state = "connected";
-          changed.push(port);
-          deps.log(`port ${type} appeared id=${id} name="${port.name}"`);
+        if (descriptor.state !== "connected") {
+          descriptor.state = "connected";
+          changed.push(descriptor);
+          deps.log(`port ${type} appeared id=${id} name="${descriptor.name}"`);
         }
       }
     };
@@ -185,11 +392,11 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     applyType("input", list.inputs);
     applyType("output", list.outputs);
 
-    for (const [key, port] of ports) {
-      if (!seen.has(key) && port.state === "connected") {
-        port.state = "disconnected";
-        changed.push(port);
-        deps.log(`port ${port.type} disappeared id=${port.id} name="${port.name}"`);
+    for (const [key, descriptor] of ports) {
+      if (!seen.has(key) && descriptor.state === "connected") {
+        descriptor.state = "disconnected";
+        changed.push(descriptor);
+        deps.log(`port ${descriptor.type} disappeared id=${descriptor.id} name="${descriptor.name}"`);
       }
     }
 
@@ -200,17 +407,21 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
       else accesses.delete(ref);
     }
 
-    for (const access of live) access.fill(ports.values());
-
-    // The port hears about its own change first, then every access; the maps are
-    // already current when either handler runs.
-    for (const port of changed) {
-      dispatch(port, port);
-      for (const access of live) dispatch(port, access);
+    for (const access of live) access.refresh(ports.values(), deps);
+    // Each access hears about the change on its own port object first, then on the
+    // access; the maps are already current when either handler runs.
+    for (const descriptor of changed) {
+      for (const access of live) {
+        const port = access.portFor(descriptor.type, descriptor.id);
+        if (!port) continue;
+        dispatch(port, port);
+        dispatch(port, access);
+      }
     }
   };
 
   return {
+    native,
     registerAccess(access) {
       accesses.add(new WeakRef(access));
     },
