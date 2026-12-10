@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/koko-133studio-logo-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="./docs/assets/koko-133studio-logo.svg" />
-      <img alt="koko.133studio" src="./docs/assets/koko-133studio-logo.svg" width="340" />
+      <img alt="koko.133studio" src="./docs/assets/koko-133studio-logo.svg" width="370" />
     </picture>
   </a>
 </p>
