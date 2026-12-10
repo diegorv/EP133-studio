@@ -1,6 +1,6 @@
 # 15: Desktop TS/Vitest scaffold and the createWebMidi factory with POC parity
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 2 · **Plan refs:** Phase 2, Phase 3, D4, D8, R6
 
@@ -81,19 +81,26 @@ Out of scope: the bootstrap, the IIFE build, Vite, `build:polyfill` and any chan
 
 ## Acceptance criteria
 
-- [ ] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/`. Each behaviour item below is at least one named vitest test.
-- [ ] No side effects: with `vi.useFakeTimers()`, a dynamic import of the modules plus `createWebMidi(…)` and `createPollPortSource(…)` leaves `vi.getTimerCount()` at 0, makes no invoke, and leaves `"requestMIDIAccess" in navigator` false (Node 22 has a global `navigator`). `grep -nE '(^|[^.[:alnum:]_])(window|navigator|performance|console|fetch|__TAURI__)([^[:alnum:]_]|$)' apps/desktop/src/webmidi/*.ts` prints nothing.
-- [ ] Poll: the first `requestMIDIAccess` invokes `midi_ports` and starts one 1000 ms interval; a second call invokes `midi_ports` again but starts no second interval; advancing 1000 ms invokes `midi_ports` once more.
-- [ ] Contract: the fake invoke records the exact command names and argument objects listed above, including `onMessage` for the channel, `atMs` from `clock.timeOrigin + timestamp` (and `null` for timestamp `0` or none), and `sentMs` from the fake clock. `midi_stats` is never invoked.
-- [ ] Send order across batches: sends on two outputs reach `midi_send` in `send()` order, across more than one batch.
-- [ ] `keeps one midi_send in flight` (31 cites this name): with the first `midi_send` held unresolved, further `send()` and `clear()` calls cause no second invoke; once it resolves, they go out as one batch in call order. A rejected `midi_send` is logged and the next batch is still sent.
-- [ ] `clear()`: with a `midi_send` held unresolved, clearing output A removes A's queued timed messages, keeps A's untimed ones and output B's timed ones, and appends `{ id: A, clear: true }`.
-- [ ] `send()` on a port the list marked disconnected throws a `DOMException` named `InvalidStateError` and queues nothing.
-- [ ] Port diff: unplug, replug and a list with a new port each fire `statechange` with `event.port` set, on the port first and then on each access, and the access maps already show the new state when the events fire. A rename updates `name` and fires no `statechange`.
-- [ ] Transition log: unplug, replug and rename produce exactly the lines in the format above; applying an unchanged list logs nothing.
-- [ ] Input: setting `onmidimessage` invokes `midi_open_input` once, with a channel from `createChannel`; a channel payload `[0xf0, 1, 0xf7]` reaches the handler and an `addEventListener` listener as a `Uint8Array`; setting `null` stops delivery to that handler; a failed open does not throw. Two `open()` calls before the first settles make one invoke.
-- [ ] Accesses are not retained: a test drops its only reference to an access, yields a macrotask, forces a collection (`v8.setFlagsFromString("--expose-gc")`, then `vm.runInNewContext("gc")()`), and its own `WeakRef` to the access derefs to `undefined`. Applying a changed list afterwards does not throw.
-- [ ] A type-only check, covered by `pnpm --filter @ep133/desktop typecheck`, shows that `invoke` and `new Channel()` from `@tauri-apps/api/core` satisfy `WebMidiDeps`.
-- [ ] From the repo root: `pnpm install --frozen-lockfile`, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass. `pnpm-lock.yaml` has `@tauri-apps/api` 2.13.x under the `apps/desktop` importer. Root `package.json` has `test:desktop`, and its `typecheck` script includes `@ep133/desktop`.
+- [x] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/`. Each behaviour item below is at least one named vitest test.
+- [x] No side effects: with `vi.useFakeTimers()`, a dynamic import of the modules plus `createWebMidi(…)` and `createPollPortSource(…)` leaves `vi.getTimerCount()` at 0, makes no invoke, and leaves `"requestMIDIAccess" in navigator` false (Node 22 has a global `navigator`). `grep -nE '(^|[^.[:alnum:]_])(window|navigator|performance|console|fetch|__TAURI__)([^[:alnum:]_]|$)' apps/desktop/src/webmidi/*.ts` prints nothing.
+- [x] Poll: the first `requestMIDIAccess` invokes `midi_ports` and starts one 1000 ms interval; a second call invokes `midi_ports` again but starts no second interval; advancing 1000 ms invokes `midi_ports` once more.
+- [x] Contract: the fake invoke records the exact command names and argument objects listed above, including `onMessage` for the channel, `atMs` from `clock.timeOrigin + timestamp` (and `null` for timestamp `0` or none), and `sentMs` from the fake clock. `midi_stats` is never invoked.
+- [x] Send order across batches: sends on two outputs reach `midi_send` in `send()` order, across more than one batch.
+- [x] `keeps one midi_send in flight` (31 cites this name): with the first `midi_send` held unresolved, further `send()` and `clear()` calls cause no second invoke; once it resolves, they go out as one batch in call order. A rejected `midi_send` is logged and the next batch is still sent.
+- [x] `clear()`: with a `midi_send` held unresolved, clearing output A removes A's queued timed messages, keeps A's untimed ones and output B's timed ones, and appends `{ id: A, clear: true }`.
+- [x] `send()` on a port the list marked disconnected throws a `DOMException` named `InvalidStateError` and queues nothing.
+- [x] Port diff: unplug, replug and a list with a new port each fire `statechange` with `event.port` set, on the port first and then on each access, and the access maps already show the new state when the events fire. A rename updates `name` and fires no `statechange`.
+- [x] Transition log: unplug, replug and rename produce exactly the lines in the format above; applying an unchanged list logs nothing.
+- [x] Input: setting `onmidimessage` invokes `midi_open_input` once, with a channel from `createChannel`; a channel payload `[0xf0, 1, 0xf7]` reaches the handler and an `addEventListener` listener as a `Uint8Array`; setting `null` stops delivery to that handler; a failed open does not throw. Two `open()` calls before the first settles make one invoke.
+- [x] Accesses are not retained: a test drops its only reference to an access, yields a macrotask, forces a collection (`v8.setFlagsFromString("--expose-gc")`, then `vm.runInNewContext("gc")()`), and its own `WeakRef` to the access derefs to `undefined`. Applying a changed list afterwards does not throw.
+- [x] A type-only check, covered by `pnpm --filter @ep133/desktop typecheck`, shows that `invoke` and `new Channel()` from `@tauri-apps/api/core` satisfy `WebMidiDeps`.
+- [x] From the repo root: `pnpm install --frozen-lockfile`, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass. `pnpm-lock.yaml` has `@tauri-apps/api` 2.13.x under the `apps/desktop` importer. Root `package.json` has `test:desktop`, and its `typecheck` script includes `@ep133/desktop`.
 - [ ] `.github/workflows/desktop.yml` runs the desktop typecheck and `pnpm test:desktop` in job `test`, right after `pnpm test:studio`, and still parses (`actionlint`, or `ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`). The green run on the fork is the author's (02's CI question); 42 proves a broken factory test turns it red.
-- [ ] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+- [x] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+
+## Comments
+
+Verified locally: the scaffold, the four modules and their 21 tests, the desktop and root typechecks, both greps, `actionlint`, the frozen install and a `git diff --stat main` with no `src-tauri` or `apps/studio` changes.
+
+The green run on the remote waits for the repo owner (agents do not push).
+
