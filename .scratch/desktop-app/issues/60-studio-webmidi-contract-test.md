@@ -1,6 +1,6 @@
 # 60: Studio Web MIDI contract test against the factory (R6)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 4 · **Plan refs:** R6, D8, Phase 2
 
@@ -74,10 +74,68 @@ Commands, from the repo root: `pnpm install`, `pnpm test:desktop`, `pnpm --filte
 
 ## Acceptance criteria
 
-- [ ] `apps/desktop/src/webmidi/__tests__/studio-contract.test.ts` exists, imports `BrowserTransport` from `apps/studio/src/api/browser-transport.ts` by relative path, and passes against the current Studio code.
-- [ ] Part 1 asserts every item in "Asserts" above and the generic-port mirror. Globals are stubbed with `vi.stubGlobal` and restored with `vi.unstubAllGlobals()`.
-- [ ] Part 2 fails with the re-check message when a matching Studio line changes, and `EXPECTED_STUDIO_MIDI_LINES` holds paths and trimmed lines with no line numbers.
-- [ ] Mutation checks, each done by hand and reverted: changing `{ sysex: true }` to `{ sysex: false }` in `BrowserTransport.connect()` fails part 1. Changing `input.addEventListener("midimessage", onFrame)` to `input.onmidimessage = onFrame` fails part 2 while part 1 still passes.
-- [ ] `apps/desktop/src/vite-env.d.ts` references `vite/client`, `vite` is a devDependency of `@ep133/desktop`, and `pnpm install --frozen-lockfile` passes. `apps/desktop/tsconfig.json` has no `exclude` for the test and no `types` field.
-- [ ] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass.
-- [ ] `git diff --stat main` shows no change under `apps/studio/` or `apps/desktop/src-tauri/`.
+- [x] `apps/desktop/src/webmidi/__tests__/studio-contract.test.ts` exists, imports `BrowserTransport` from `apps/studio/src/api/browser-transport.ts` by relative path, and passes against the current Studio code.
+- [x] Part 1 asserts every item in "Asserts" above and the generic-port mirror. Globals are stubbed with `vi.stubGlobal` and restored with `vi.unstubAllGlobals()`.
+- [x] Part 2 fails with the re-check message when a matching Studio line changes, and `EXPECTED_STUDIO_MIDI_LINES` holds paths and trimmed lines with no line numbers.
+- [x] Mutation checks, each done by hand and reverted: changing `{ sysex: true }` to `{ sysex: false }` in `BrowserTransport.connect()` fails part 1. Changing `input.addEventListener("midimessage", onFrame)` to `input.onmidimessage = onFrame` fails part 2 while part 1 still passes.
+- [x] `apps/desktop/src/vite-env.d.ts` references `vite/client`, `vite` is a devDependency of `@ep133/desktop`, and `pnpm install --frozen-lockfile` passes. `apps/desktop/tsconfig.json` has no `exclude` for the test and no `types` field.
+- [x] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass.
+- [x] `git diff --stat main` shows no change under `apps/studio/` or `apps/desktop/src-tauri/`.
+
+## Comments
+
+Implemented against ticket 35's factory; no factory change was needed and part 1 passed
+on the first run.
+
+What was verified:
+
+- `pnpm test:desktop` (7 files, 62 tests) and `pnpm --filter @ep133/desktop typecheck` pass.
+  `pnpm install --frozen-lockfile` passes after adding `vite ^8.4.0`.
+- `apps/desktop/tsconfig.json` lost its `types: ["node"]`. @types/node still enters the
+  program because it is a direct devDependency and tsc auto-includes every `@types`
+  package when `types` is absent. `DOM.Iterable` was **not** needed: `MIDIInputMap` and
+  `MIDIOutputMap` extend `ReadonlyMap`, whose `values()` comes from the ES lib.
+- Mutations, each hand-applied and reverted with `git checkout -- <file>`:
+  1. `{ sysex: true }` -> `{ sysex: false }` in `BrowserTransport.connect()`: the
+     behaviour test failed on `toHaveBeenCalledWith({ sysex: true })` (and the pin test,
+     since the line changed).
+  2. `input.addEventListener("midimessage", onFrame)` -> `input.onmidimessage = onFrame`:
+     only the pin test failed (1 failed, 2 passed).
+  3. Dropping the factory's frame forwarding in `ports.ts`
+     (`channel.onmessage = () => {}`): both part 1 tests failed (no `{ type: "frame" }`
+     post, no `Uint8Array` reaching the generic-port handler).
+
+Deviations from the ticket text:
+
+- The ticket's step 6/7 close wording matched 35's factory, so nothing was loosened. The
+  open ports of the aborted session are set to `pending` by the port-list change, and the
+  transport's cleanup (`input.close()`/`output.close()` in the lock job's `finally`)
+  closes and releases them: one `midi_close_input` and one `midi_close_output`, asserted
+  right after the unplug and before the replug. The "wait for the ports to close" step is
+  a `vi.waitFor` on those two invokes; close runs after the listeners are removed, so the
+  replug's `statechange` cannot reach the old session.
+- `EXPECTED_STUDIO_MIDI_LINES` is flat (all 22 lines, sorted by path then source order)
+  rather than grouped per file; the ticket only requires paths with no line numbers.
+- The generic-port mirror is a second `it` with its own factory, port source and globals.
+  Its handler is a local copy of the `connectMidi()` closure with a recording array (the
+  module cannot be imported), as the ticket describes.
+- `sendMidi([0x90, 60, 100], 250)` and `clearMidi()` asserted as two `midi_send` batches:
+  the pump is started synchronously by `send()` and takes the batch before `clear()`
+  queues its entry. The assertions pin that split (three `midi_send` calls after step 3),
+  not a merged batch.
+
+Interleavings the test relies on:
+
+- Pinned: the pump takes the send batch before `clearMidi()` runs; each queued message
+  carries `atMs = timeOrigin + 250` and the clear entry `{ id, clear: true }`;
+  `vi.waitFor` eventually sees `midi_send` and the close invokes.
+- Pinned: the replug is only applied after the close invokes, so the transport's session
+  cleanup, not the factory's `settlePending`, is what ends the dead session.
+- Pinned: `disconnect()` immediately followed by `connect()` waits for the closing
+  session and resolves to a live one.
+- Reasoned only: the exact microtask turn counts inside the pump and the abort cleanup
+  (the test uses `vi.waitFor` instead); the case where the port returns while the
+  transport's cleanup is still in flight (the ticket's "wait for the ports to close"
+  avoids it); the number of opens/closes performed by the final immediate reconnect,
+  which is not asserted, only `isConnected()`; the frame listener being removed before
+  `close()` in the lock job (no frame is delivered in that window).
