@@ -229,4 +229,40 @@ describe("saveAsset", () => {
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith("exportFailed", error);
   });
+
+  it("returns cancelled without a download or toast when the fallback produce aborts then rejects", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const createObjectURL = vi.spyOn(URL, "createObjectURL");
+    const controller = new AbortController();
+    const produce = vi.fn(async () => {
+      controller.abort();
+      throw new Error("late failure");
+    });
+
+    await expect(saveAsset({ ...MIDI_OPTIONS, signal: controller.signal }, produce)).resolves.toBe(
+      "cancelled",
+    );
+
+    expect(click).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns cancelled without a download when the fallback produce aborts then resolves", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const createObjectURL = vi.spyOn(URL, "createObjectURL");
+    const controller = new AbortController();
+    const produce = vi.fn(async () => {
+      controller.abort();
+      return asset();
+    });
+
+    await expect(saveAsset({ ...MIDI_OPTIONS, signal: controller.signal }, produce)).resolves.toBe(
+      "cancelled",
+    );
+
+    expect(click).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
 });

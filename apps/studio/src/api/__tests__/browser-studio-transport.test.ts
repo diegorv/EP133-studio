@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getStudioTransport, setStudioTransport } from "@/api/client";
+import { studioToaster } from "@/components/ui/toast";
+import { useDeviceStore } from "@/stores/device-store";
+import { realtimeBus } from "@/stores/realtime-bus";
 import {
   createBrowserStudioTransport,
   type HardwareDeviceTransport,
   type WasmStudioInstance,
   type WasmStudioModule,
 } from "../browser-studio-transport";
+import type { JobResult } from "../ep133/messages";
 import type { StudioEvent } from "../types";
 
 function memoryStorage() {
@@ -608,15 +613,6 @@ describe("BrowserStudioTransport", () => {
       "Choose a sample slot from 1 to 999",
     );
     expect(hw.playSample).toHaveBeenCalledTimes(1);
-
-    vi.stubGlobal("document", undefined);
-    const backupReply = await transport.command("backup", {});
-    expect(backupReply).toBe("backup started");
-    await vi.waitFor(() => {
-      expect(events.some((e) => e.type === "backup" && e.stage === "done")).toBe(true);
-    });
-    expect(hw.protectSavedBackup).toHaveBeenCalledWith("tok-1", expect.any(Function));
-    vi.unstubAllGlobals();
   });
 
   it("supports browser sampler edits, chop, bounce, slices upload, and design_library sources", async () => {
@@ -1234,6 +1230,330 @@ describe("BrowserStudioTransport", () => {
     ).rejects.toMatchObject({
       name: "CommandError",
       message: "NotSupportedError: no MIDI support",
+    });
+  });
+
+  describe("backup saves through the picker before the capture", () => {
+    type CaptureResult = Extract<JobResult, { kind: "capture-backup" }>;
+    type BackupEvent = Extract<StudioEvent, { type: "backup" }>;
+
+    function captureBackupResult(overrides: Partial<CaptureResult> = {}): CaptureResult {
+      return {
+        kind: "capture-backup",
+        token: "t",
+        filename: "b.zip",
+        archive: new Uint8Array([9, 8, 7]).slice(),
+        sounds: 2,
+        projects: 1,
+        reused: 1,
+        ...overrides,
+      };
+    }
+
+    function lastBackup(events: StudioEvent[]): BackupEvent | undefined {
+      return events.filter((event): event is BackupEvent => event.type === "backup").at(-1);
+    }
+
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    interface BackupHarnessOptions {
+      withPicker?: boolean;
+      capture?: () => Promise<CaptureResult>;
+      protect?: () => Promise<Extract<JobResult, { kind: "protect-backup" }>>;
+    }
+
+    async function setupBackup(options: BackupHarnessOptions = {}) {
+      const calls: string[] = [];
+      const writable = {
+        write: vi.fn(async (_data: ArrayBuffer | Uint8Array | Blob) => {
+          calls.push("write");
+        }),
+        close: vi.fn(async () => {
+          calls.push("close");
+        }),
+        abort: vi.fn(async (_reason?: unknown) => {
+          calls.push("abort");
+        }),
+      };
+      const handle = {
+        createWritable: vi.fn(async () => {
+          calls.push("createWritable");
+          return writable;
+        }),
+      };
+      const picker = vi.fn(async (_options: unknown) => {
+        calls.push("picker");
+        return handle;
+      });
+      if (options.withPicker !== false) vi.stubGlobal("showSaveFilePicker", picker);
+
+      const capture = options.capture ?? (async () => captureBackupResult());
+      const protect =
+        options.protect ?? (async () => ({ kind: "protect-backup" as const, sounds: 2, projects: 1 }));
+
+      const hw = fakeHardware({
+        captureBackup: vi.fn(() => capture()),
+        protectSavedBackup: vi.fn(async (_token: string, _onProgress: (message: string) => void) => {
+          calls.push("protect");
+          return protect();
+        }),
+      });
+
+      const transport = createBrowserStudioTransport({
+        loadWasm: async () => fakeWasmModule(),
+        storage: memoryStorage(),
+        createHardwareTransport: () => hw,
+      });
+      const events: StudioEvent[] = [];
+      cleanups.push(
+        transport.listenEvents(
+          (event) => events.push(event),
+          () => {},
+        ),
+      );
+      await transport.command("connect", { port: "EP-133", channel: 1 });
+      const errorSpy = vi.spyOn(studioToaster, "error").mockImplementation(() => {});
+      return { hw, transport, events, calls, writable, handle, picker, errorSpy };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it("opens the picker inside the backup command before the capture", async () => {
+      const h = await setupBackup();
+
+      const pending = h.transport.command("backup", {});
+
+      expect(h.picker).toHaveBeenCalledTimes(1);
+      const pickerOptions = h.picker.mock.calls[0]?.[0] as { suggestedName: string } | undefined;
+      expect(pickerOptions).toMatchObject({
+        types: [{ accept: { "application/zip": [".zip"] } }],
+      });
+      expect(pickerOptions?.suggestedName ?? "").toMatch(/^EP-133-backup-.+\.zip$/);
+      expect(h.hw.captureBackup).not.toHaveBeenCalled();
+
+      await expect(pending).resolves.toBe("backup started");
+    });
+
+    describe.each([
+      ["AbortError", "cancelled"],
+      ["SecurityError", "not-saved"],
+    ] as const)("when the picker rejects at once with %s", (errorName, finalStage) => {
+      const originalTransport = getStudioTransport();
+      let unsubscribe: () => void = () => {};
+
+      afterEach(() => {
+        unsubscribe();
+        setStudioTransport(originalTransport);
+      });
+
+      it(`leaves the store idle at ${finalStage}`, async () => {
+        const h = await setupBackup();
+        h.picker.mockImplementationOnce(() => Promise.reject(new DOMException("", errorName)));
+        cleanups.push(
+          h.transport.listenEvents(
+            (event) => realtimeBus.emitServerEvent(event),
+            () => {},
+          ),
+        );
+        unsubscribe = useDeviceStore.getState().subscribeEvents();
+        useDeviceStore.setState({ backup: null, backupBusy: false });
+        setStudioTransport(h.transport);
+
+        await useDeviceStore.getState().startBackup();
+        await settle();
+
+        expect(useDeviceStore.getState().backupBusy).toBe(false);
+        expect(useDeviceStore.getState().backup?.stage).toBe(finalStage);
+        expect(h.hw.captureBackup).not.toHaveBeenCalled();
+      });
+    });
+
+    it("writes the archive, closes it, then protects the saved backup", async () => {
+      const h = await setupBackup();
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("done"));
+
+      expect(h.calls).toEqual(["picker", "createWritable", "write", "close", "protect"]);
+      expect(h.hw.protectSavedBackup).toHaveBeenCalledWith("t", expect.any(Function));
+      const written = h.writable.write.mock.calls[0]?.[0];
+      expect(new Uint8Array(written as ArrayBuffer)).toEqual(new Uint8Array([9, 8, 7]));
+      expect(lastBackup(h.events)).toMatchObject({
+        stage: "done",
+        complete: true,
+        downloaded: 2,
+        copied: 1,
+      });
+    });
+
+    it("cancels the picker without capturing or protecting anything", async () => {
+      const h = await setupBackup();
+      h.picker.mockImplementationOnce(async () => {
+        throw new DOMException("", "AbortError");
+      });
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("cancelled"));
+
+      expect(h.hw.captureBackup).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(h.errorSpy).not.toHaveBeenCalled();
+    });
+
+    it.each(["write", "close"] as const)("aborts and emits not-saved when %s rejects", async (stage) => {
+      const h = await setupBackup();
+      const error = new Error(`${stage} failed`);
+      h.writable[stage].mockRejectedValueOnce(error);
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("not-saved"));
+
+      expect(h.writable.abort).toHaveBeenCalledTimes(1);
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(h.errorSpy).toHaveBeenCalledWith("saveFailed", error);
+    });
+
+    it("fails with the capture's message and no exportFailed toast", async () => {
+      const h = await setupBackup({
+        capture: async () => {
+          throw new Error("boom");
+        },
+      });
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("failed"));
+
+      expect(h.handle.createWritable).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(lastBackup(h.events)).toMatchObject({ stage: "failed", error: "boom" });
+      expect(h.errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("creates no writable when the backup is cancelled during the capture", async () => {
+      let resolveCapture: (value: CaptureResult) => void = () => {};
+      const h = await setupBackup({
+        capture: () =>
+          new Promise<CaptureResult>((resolve) => {
+            resolveCapture = resolve;
+          }),
+      });
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(h.hw.captureBackup).toHaveBeenCalledTimes(1));
+      await h.transport.command("cancel_backup", {});
+      resolveCapture(captureBackupResult());
+      await settle();
+
+      expect(h.handle.createWritable).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(lastBackup(h.events)?.stage).toBe("cancelled");
+    });
+
+    it("aborts without closing when the backup is cancelled during the write", async () => {
+      let resolveWrite: () => void = () => {};
+      const h = await setupBackup();
+      h.writable.write.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveWrite = resolve;
+          }),
+      );
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(h.writable.write).toHaveBeenCalledTimes(1));
+      await h.transport.command("cancel_backup", {});
+      resolveWrite();
+      await settle();
+
+      expect(h.writable.abort).toHaveBeenCalledTimes(1);
+      expect(h.writable.close).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+    });
+
+    it("emits unverified when protect rejects after the file is closed", async () => {
+      const h = await setupBackup({
+        protect: async () => {
+          throw new Error("device changed");
+        },
+      });
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("unverified"));
+
+      expect(h.calls).toContain("close");
+      expect(lastBackup(h.events)).toMatchObject({
+        stage: "unverified",
+        error: "device changed",
+        downloaded: 2,
+        copied: 1,
+      });
+    });
+
+    it("clicks the download before protecting when the picker is unavailable", async () => {
+      const h = await setupBackup({ withPicker: false });
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:backup");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => h.calls.push("click"));
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("done"));
+
+      expect(click).toHaveBeenCalledTimes(1);
+      const protectMock = vi.mocked(h.hw.protectSavedBackup);
+      expect(click.mock.invocationCallOrder[0]).toBeLessThan(
+        protectMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+      );
+      expect(h.calls).not.toContain("createWritable");
+      expect(lastBackup(h.events)?.stage).toBe("done");
+    });
+
+    it("downloads nothing and protects nothing when the fallback capture fails", async () => {
+      const h = await setupBackup({
+        withPicker: false,
+        capture: async () => {
+          throw new Error("boom");
+        },
+      });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      const createObjectURL = vi.spyOn(URL, "createObjectURL");
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(lastBackup(h.events)?.stage).toBe("failed"));
+
+      expect(click).not.toHaveBeenCalled();
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(lastBackup(h.events)).toMatchObject({ stage: "failed", error: "boom" });
+      expect(h.errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("downloads nothing when the fallback backup is cancelled during the capture", async () => {
+      let resolveCapture: (value: CaptureResult) => void = () => {};
+      const h = await setupBackup({
+        withPicker: false,
+        capture: () =>
+          new Promise<CaptureResult>((resolve) => {
+            resolveCapture = resolve;
+          }),
+      });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      const createObjectURL = vi.spyOn(URL, "createObjectURL");
+
+      await h.transport.command("backup", {});
+      await vi.waitFor(() => expect(h.hw.captureBackup).toHaveBeenCalledTimes(1));
+      await h.transport.command("cancel_backup", {});
+      resolveCapture(captureBackupResult());
+      await settle();
+
+      expect(click).not.toHaveBeenCalled();
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(h.hw.protectSavedBackup).not.toHaveBeenCalled();
+      expect(lastBackup(h.events)?.stage).toBe("cancelled");
     });
   });
 });

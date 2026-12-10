@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { studioToaster } from "@/components/ui/toast";
 import { useDeviceStore } from "@/stores/device-store";
 import { realtimeBus } from "@/stores/realtime-bus";
 import { useStudioStore } from "@/stores/studio-store";
@@ -166,6 +167,65 @@ describe("device-store", () => {
     );
 
     unsub();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops a backup that could not be saved or verified and shows the verdict", () => {
+    const errorSpy = vi.spyOn(studioToaster, "error").mockImplementation(() => {});
+    const unsub = useDeviceStore.getState().subscribeEvents();
+
+    realtimeBus.emitServerEvent({ type: "backup", time: 10, stage: "not-saved" });
+    expect(useDeviceStore.getState().backupBusy).toBe(false);
+    expect(errorSpy).toHaveBeenCalledWith("backupNotSaved");
+
+    errorSpy.mockClear();
+    realtimeBus.emitServerEvent({ type: "backup", time: 11, stage: "unverified", error: "boom" });
+    expect(useDeviceStore.getState().backupBusy).toBe(false);
+    expect(errorSpy).toHaveBeenCalledWith("backupUnverified", "boom");
+
+    unsub();
+    errorSpy.mockRestore();
+  });
+
+  it("clears the busy state when the backup command is rejected", async () => {
+    const errorSpy = vi.spyOn(studioToaster, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: false,
+          error: "Connect an EP-133 over USB before running a device backup.",
+        }),
+      })),
+    );
+
+    await useDeviceStore.getState().startBackup();
+
+    expect(useDeviceStore.getState().backupBusy).toBe(false);
+    expect(useDeviceStore.getState().backup).toBeNull();
+    expect(errorSpy).toHaveBeenCalledWith("backupFailed", expect.anything());
+    vi.unstubAllGlobals();
+    errorSpy.mockRestore();
+  });
+
+  it("leaves a running backup's progress alone when startBackup finds one already running", async () => {
+    const running = { running: true, stage: "reading", done: 3, total: 9 };
+    useDeviceStore.setState({ backup: running, backupBusy: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: "backup already running" }),
+      })),
+    );
+
+    await useDeviceStore.getState().startBackup();
+
+    expect(useDeviceStore.getState().backupBusy).toBe(true);
+    expect(useDeviceStore.getState().backup).toEqual(running);
     vi.unstubAllGlobals();
   });
 

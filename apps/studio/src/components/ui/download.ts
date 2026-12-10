@@ -37,11 +37,14 @@ export async function saveAsset(
   produce: () => Promise<BinaryAsset>,
 ): Promise<SaveResult> {
   if (!window.showSaveFilePicker) {
+    let asset: BinaryAsset;
     try {
-      const asset = await produce();
+      asset = await produce();
+      if (options.signal?.aborted) return "cancelled";
       downloadBlob(new Blob([asset.bytes], { type: asset.mime }), asset.filename);
       return "saved";
     } catch (error) {
+      if (options.signal?.aborted) return "cancelled";
       studioToaster.error("exportFailed", error);
       return "failed";
     }

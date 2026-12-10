@@ -174,7 +174,7 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       }
       if (event.type === "backup") {
         const stage = typeof event.stage === "string" ? event.stage : "";
-        const running = !["done", "failed", "cancelled"].includes(stage);
+        const running = !["done", "failed", "cancelled", "unverified", "not-saved"].includes(stage);
         set({
           backup: {
             ...event,
@@ -184,6 +184,10 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         });
         if (stage === "failed") {
           studioToaster.error("backupFailed", event.error);
+        } else if (stage === "unverified") {
+          studioToaster.error("backupUnverified", event.error);
+        } else if (stage === "not-saved") {
+          studioToaster.error("backupNotSaved");
         } else if (stage === "done") {
           studioToaster.success("backupComplete");
         }
@@ -318,14 +322,19 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
   },
 
   startBackup: async () => {
+    // Mark the backup busy before the command: the browser transport opens the save picker inside
+    // it, and an instant picker rejection emits its final event before the command resolves.
+    // Nothing may be awaited before the command, or the picker loses its user activation.
+    const { backup: previous, backupBusy: wasBusy } = get();
+    if (!wasBusy) {
+      set({ backupBusy: true, backup: { running: true, stage: "starting", done: 0, total: 0 } });
+    }
     try {
       const message = await command("backup", {});
       studioToaster.info("backupStarting");
-      set({
-        backupBusy: true,
-        backup: { running: true, stage: "starting", done: 0, total: 0, message },
-      });
+      set((state) => (state.backup?.stage === "starting" ? { backup: { ...state.backup, message } } : {}));
     } catch (err) {
+      if (!wasBusy) set({ backupBusy: false, backup: previous });
       studioToaster.error("backupFailed", err);
     }
   },

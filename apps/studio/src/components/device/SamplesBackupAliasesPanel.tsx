@@ -111,6 +111,8 @@ export function SamplesBackupAliasesPanel() {
   const backupMsg = typeof backup?.message === "string" ? backup.message : "";
   const backupReused = typeof backup?.reused === "number" ? backup.reused : 0;
   const showBackupProgress = Boolean(backup && (backupBusy || backup.stage));
+  const backupFailed =
+    backup?.stage === "failed" || backup?.stage === "not-saved" || backup?.stage === "unverified";
   const localizedWaveMessage =
     waveMessage === "Choose a sample to inspect" && locale === "zh-CN" ? "选择左侧采样查看波形" : waveMessage;
 
@@ -191,14 +193,12 @@ export function SamplesBackupAliasesPanel() {
             <div className="h-2 w-full overflow-hidden rounded-xs bg-paper-3">
               <div
                 className={`h-full transition-all duration-150 ${
-                  backup.stage === "failed" ? "bg-te-red" : "bg-te-orange"
+                  backupFailed ? "bg-te-red" : "bg-te-orange"
                 }`}
                 style={{ width: `${backup.stage === "done" ? 100 : backupPct}%` }}
               />
             </div>
-            <p
-              className={`font-mono text-[11px] ${backup.stage === "failed" ? "text-te-red" : "text-te-ink"}`}
-            >
+            <p className={`font-mono text-[11px] ${backupFailed ? "text-te-red" : "text-te-ink"}`}>
               {backup.stage ?? "working"}
               {backupTotal > 0 ? ` ${backupDone}/${backupTotal}` : ""}
               {backupMsg ? ` · ${backupMsg}` : ""}
