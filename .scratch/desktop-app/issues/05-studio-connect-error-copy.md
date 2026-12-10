@@ -32,15 +32,20 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] Tests written first and seen failing, in `apps/studio/src/api/__tests__/browser-transport.test.ts` (override the `requestMIDIAccess` stub from the `browser()` helper so it rejects). `connect()` rejects with:
+- [x] Tests written first and seen failing, in `apps/studio/src/api/__tests__/browser-transport.test.ts` (override the `requestMIDIAccess` stub from the `browser()` helper so it rejects). `connect()` rejects with:
   - the exact permission text for `new DOMException("…", "NotAllowedError")`;
   - `"NotSupportedError: <text>"` for `new DOMException("<text>", "NotSupportedError")`, and the same for `SecurityError`;
   - exactly the string for a plain string reason such as `"CoreMIDI: client creation failed"`, with no permission text.
-- [ ] Tests in `apps/studio/src/api/__tests__/browser-studio-transport.test.ts` call `transport.command("connect", { port: "IAC Driver Bus 1", channel: 1 })` with `navigator` stubbed (`vi.stubGlobal`, undone in cleanup) so `requestMIDIAccess` rejects. `NotAllowedError` gives the permission text, and a `NotSupportedError` gives `"NotSupportedError: <text>"`.
-- [ ] `grep -rn "Allow MIDI permission in your browser" apps/studio/src` finds nothing, and both `.catch` callbacks call the shared helper
-- [ ] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass from the repo root
-- [ ] One commit: `git show --stat HEAD` lists only files under `apps/studio/`, and `git show HEAD | grep -i tauri` prints nothing
+- [x] Tests in `apps/studio/src/api/__tests__/browser-studio-transport.test.ts` call `transport.command("connect", { port: "IAC Driver Bus 1", channel: 1 })` with `navigator` stubbed (`vi.stubGlobal`, undone in cleanup) so `requestMIDIAccess` rejects. `NotAllowedError` gives the permission text, and a `NotSupportedError` gives `"NotSupportedError: <text>"`.
+- [x] `grep -rn "Allow MIDI permission in your browser" apps/studio/src` finds nothing, and both `.catch` callbacks call the shared helper
+- [x] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass from the repo root
+- [x] One commit: `git show --stat HEAD` lists only files under `apps/studio/`, and `git show HEAD | grep -i tauri` prints nothing
 
 ## Open questions
 
 - Site 2's permission text. This ticket specifies that site 2 reuses site 1's text, so a non-EP-133 port also gets the localized `midiPermission` toast (en and zh) and the Studio has one permission string. That changes the text web users see on that path. The alternative is to keep `"Allow MIDI permission in your browser to connect hardware."` on purpose. It would stay English-only under Details, and 06 would pin it as its own string. If you prefer that, change the second test and the grep check.
+
+## Comments
+
+Verified with `pnpm test:studio` (25 files, 114 tests), `pnpm --filter @ep133/studio typecheck`, `pnpm lint:studio`, and `grep -rn "Allow MIDI permission in your browser" apps/studio/src` (no matches). The new tests were seen failing before the fix, each against the old permission text, then passing. Site 2 took this ticket's default: it reuses site 1's permission text, and the old hardware-only string is gone. The code commit is the parent of the ticket commit, lists only files under `apps/studio/`, and `git show <code commit> | grep -i tauri` prints nothing.
+
