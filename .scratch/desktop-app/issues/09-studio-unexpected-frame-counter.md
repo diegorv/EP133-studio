@@ -73,14 +73,18 @@ Commands, from the repo root after `pnpm install`:
 
 ## Acceptance criteria
 
-- [ ] `unexpected-frames.test.ts` covers the threshold, the report-once-per-crossing rule, the sliding window and the grace window with a fake clock, and fails before the module exists
-- [ ] Dispatch tests show a frame with a receiver is only delivered, and a frame without one is counted and reported with a no-op `trace` (logging off) and also traced with the counter line when `trace` records (logging on)
-- [ ] A `browser-transport.test.ts` case shows `unexpected-frames` reaching `onUnexpectedFrames` with no job pending, and another shows it dropped after `disconnect()`
-- [ ] `worker.ts` routes the `frame` branch through the dispatch function, starts a grace window on the error/abort finishes of `exchange()` and `silence()` and on `cancel`, and still emits the unchanged `ignored frame from the EP-133` trace
-- [ ] `grep -rn "unexpected-frames\|onUnexpectedFrames" apps/studio/src` shows no use in `browser-studio-transport.ts` or any store (that wiring is 30)
-- [ ] One commit, and `git show --stat HEAD` lists only files under `apps/studio/`. `git show HEAD | grep -i tauri` prints nothing
-- [ ] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass
+- [x] `unexpected-frames.test.ts` covers the threshold, the report-once-per-crossing rule, the sliding window and the grace window with a fake clock, and fails before the module exists
+- [x] Dispatch tests show a frame with a receiver is only delivered, and a frame without one is counted and reported with a no-op `trace` (logging off) and also traced with the counter line when `trace` records (logging on)
+- [x] A `browser-transport.test.ts` case shows `unexpected-frames` reaching `onUnexpectedFrames` with no job pending, and another shows it dropped after `disconnect()`
+- [x] `worker.ts` routes the `frame` branch through the dispatch function, starts a grace window on the error/abort finishes of `exchange()` and `silence()` and on `cancel`, and still emits the unchanged `ignored frame from the EP-133` trace
+- [x] `grep -rn "unexpected-frames\|onUnexpectedFrames" apps/studio/src` shows no use in `browser-studio-transport.ts` or any store (that wiring is 30)
+- [x] One commit, and `git show --stat HEAD` lists only files under `apps/studio/`. `git show HEAD | grep -i tauri` prints nothing
+- [x] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass
 
 ## Open questions
 
 - 5d definition (09/30): is "no receiver and outside a grace window" the right meaning of "unexpected"? The counter counts every SysEx frame from the EP-133 port that has no receiver, including any the device sends on its own, such as its internal-error frames. The warning will also show in Chrome when the official Sample Tool or another tab talks to the device; is that acceptable? If H2 shows interference during open exchanges, do you want the WASM receive path changed (koii-wasm rebuild) to count dropped frames? None of this blocks 09, because the definition and constants are placeholders until 30.
+
+## Comments
+
+Verified the counter and dispatch tests (fake clock, including a frame exactly at the window edge and at the end of the grace window), the transport forwarding and drop-after-disconnect cases, and the unchanged trace text. The `worker.ts` wiring was checked by reading the diff, since that file has no test: the `frame` branch goes through `handleFrame`, `startGrace()` runs in both `finish` error paths and in `cancel`, and a successful `finish(reply)` does not start it.
