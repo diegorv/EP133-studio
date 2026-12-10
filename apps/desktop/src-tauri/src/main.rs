@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
 
-const CLIENT: &str = "EP-133 Studio POC";
+const CLIENT: &str = "EP-133 Studio";
 
 #[derive(Serialize)]
 struct PortInfo {
@@ -116,7 +116,7 @@ fn midi_open_input(bridge: State<Bridge>, id: String, on_message: Channel<Vec<u8
     let connection = input
         .connect(
             &port,
-            "ep133-poc-in",
+            "ep133-in",
             move |_, bytes, _| {
                 let _ = on_message.send(bytes.to_vec());
             },
@@ -138,7 +138,7 @@ fn midi_close_input(bridge: State<Bridge>, id: String) {
 fn midi_open_output(bridge: State<Bridge>, id: String) -> Result<(), String> {
     let output = MidiOutput::new(CLIENT).map_err(err)?;
     let port = output.find_port_by_id(&id).ok_or("MIDI output not found")?;
-    let connection = output.connect(&port, "ep133-poc-out").map_err(err)?;
+    let connection = output.connect(&port, "ep133-out").map_err(err)?;
     bridge.outputs.0.lock().unwrap().open.insert(id, connection);
     Ok(())
 }
@@ -230,7 +230,7 @@ fn main() {
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("EP-133 Studio (Tauri POC)")
+                .title("EP-133 Studio")
                 .inner_size(1440.0, 900.0)
                 .initialization_script(include_str!("../polyfill.js"))
                 .disable_drag_drop_handler()

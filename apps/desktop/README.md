@@ -1,25 +1,71 @@
-# EP-133 Studio desktop POC (Tauri 2, macOS)
+# EP-133 Studio desktop (Tauri 2, macOS)
 
-Throwaway prototype: the unchanged `apps/studio` dev server inside a Tauri 2 window. WKWebView has no
-Web MIDI, so `src-tauri/polyfill.js` implements the subset the Studio uses on top of `midir` commands
-in `src-tauri/src/main.rs`.
+The Studio in a Tauri 2 window. WKWebView has no Web MIDI, so `src-tauri/polyfill.js` implements the
+subset the Studio uses on top of the `midir` commands in `src-tauri/src/main.rs`.
 
-What was tested, the results and what a real version needs: [POC_REPORT.md](POC_REPORT.md).
+The plan: [PLAN.md](PLAN.md). The prototype's findings, as history: [POC_REPORT.md](POC_REPORT.md).
 
 Only one client may hold the EP-133 file session: close Chrome tabs with the Studio, EP Sample Tool
 and other MIDI tools first.
 
+## Prerequisites
+
+From the repo root:
+
+- Rust, with the WebAssembly target: `rustup target add wasm32-unknown-unknown`.
+- Node 22 and pnpm; the root `packageManager` pins the pnpm version.
+- wasm-bindgen 0.2.130, either installed where `apps/studio/scripts/build-wasm.mjs` looks for it:
+
+  ```sh
+  cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli
+  ```
+
+  or pointed at an existing 0.2.130 through `KOII_WASM_BINDGEN`.
+- Dependencies: `pnpm install --frozen-lockfile`.
+
+## Dev
+
+From `apps/desktop`:
+
 ```sh
-# from the repo root, once
-pnpm install --frozen-lockfile
-KOII_WASM_BINDGEN=<path to wasm-bindgen> node apps/studio/scripts/build-wasm.mjs
-
-# terminal 1: Studio dev server on the port tauri.conf.json expects
-pnpm --filter @ep133/studio exec vite --port 5185
-
-# terminal 2: build and open the window
-cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml
+pnpm tauri dev
 ```
 
-The bridge logs `[tauri-poc]` lines (webview probe, IPC and scheduler timing every 5 s) to
-`apps/studio/logs/ep133-debug.log`.
+This builds the WASM bindings, starts Vite on `http://127.0.0.1:5175` and opens the window. Port 5175
+must be free, so stop any `pnpm dev:studio` first.
+
+To run the Studio in Chrome at the same time, open `http://127.0.0.1:5175` in Chrome. Both clients
+then append to the same debug log.
+
+In dev, the polyfill's lines and the Studio's debug log go to `apps/studio/logs/ep133-debug.log`
+through the Vite dev route.
+
+## Build
+
+From `apps/desktop`:
+
+```sh
+pnpm tauri build
+```
+
+The bundle lands at `src-tauri/target/release/bundle/macos/EP-133 Studio.app`.
+
+## Install and run
+
+```sh
+rm -rf "/Applications/EP-133 Studio.app"
+cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/
+open "/Applications/EP-133 Studio.app"
+```
+
+The release app needs no dev server.
+
+## Storage
+
+Dev and release builds do not share localStorage or OPFS backups. Dev loads `http://127.0.0.1:5175`,
+release loads the bundled origin, and WebKit keeps storage per origin.
+
+## Identifier
+
+Never change `com.diegorv.koko.ep133-studio`. Changing it moves the app's storage, OPFS backup
+checkpoints included ([PLAN.md](PLAN.md), R7).
