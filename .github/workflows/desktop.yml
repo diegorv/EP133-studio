@@ -94,6 +94,12 @@ jobs:
       - name: Test the Studio
         run: pnpm test:studio
 
+      - name: Typecheck the desktop package
+        run: pnpm --filter @ep133/desktop typecheck
+
+      - name: Test the desktop package
+        run: pnpm test:desktop
+
       - name: Test the Rust workspace
         run: cargo test --locked --workspace
 

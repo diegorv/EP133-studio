@@ -11,9 +11,10 @@
     "build:studio": "pnpm --filter @ep133/studio build",
     "build:storybook": "pnpm --filter @ep133/storybook build",
     "build:web": "node apps/site/scripts/sync-studio.mjs && pnpm build:site",
-    "typecheck": "pnpm --filter @ep133/site typecheck && pnpm --filter @ep133/studio typecheck && pnpm --filter @ep133/mcp-relay typecheck",
+    "typecheck": "pnpm --filter @ep133/site typecheck && pnpm --filter @ep133/studio typecheck && pnpm --filter @ep133/mcp-relay typecheck && pnpm --filter @ep133/desktop typecheck",
     "lint:studio": "pnpm --filter @ep133/studio lint",
     "test:studio": "pnpm --filter @ep133/studio test:run",
-    "test:mcp-relay": "pnpm --filter @ep133/mcp-relay test"
+    "test:mcp-relay": "pnpm --filter @ep133/mcp-relay test",
+    "test:desktop": "pnpm --filter @ep133/desktop test"
   }
 }
