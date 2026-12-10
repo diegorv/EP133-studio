@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::cmp::{Ordering, Reverse};
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
@@ -229,6 +229,22 @@ pub trait Sink {
     fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String>;
 }
 
+/// Removes and returns every open connection in `open` whose id is not in `listed`, sorted by id.
+/// Ids are compared only, so a port renamed under the same id is kept. Fires nothing: the caller
+/// closes the returned connections and reports them.
+pub fn take_vanished<C>(open: &mut HashMap<String, C>, listed: &[&str]) -> Vec<(String, C)> {
+    let mut vanished: Vec<String> = open
+        .keys()
+        .filter(|id| !listed.contains(&id.as_str()))
+        .cloned()
+        .collect();
+    vanished.sort();
+    vanished
+        .into_iter()
+        .filter_map(|id| open.remove(&id).map(|connection| (id, connection)))
+        .collect()
+}
+
 /// Maps an absolute epoch-millisecond timestamp onto the local monotonic clock. A timestamp at or
 /// before `now_ms` means "send now". A value that cannot be represented returns an error instead
 /// of panicking.
@@ -284,6 +300,19 @@ impl Scheduler {
     /// Drops the queued messages for one output, leaving the others.
     pub fn clear(&mut self, id: &str) {
         self.queue.retain(|Reverse(entry)| entry.id != id);
+    }
+
+    /// Removes every open connection whose id is not in `listed` and drops its queued sends.
+    pub fn drop_vanished<C>(
+        &mut self,
+        open: &mut HashMap<String, C>,
+        listed: &[&str],
+    ) -> Vec<(String, C)> {
+        let vanished = take_vanished(open, listed);
+        for (id, _) in &vanished {
+            self.clear(id);
+        }
+        vanished
     }
 
     /// Sends every queued message whose deadline is at or before `now`, in order. Sink errors are
@@ -940,5 +969,113 @@ mod tests {
             ]
         );
         assert_eq!(scheduler.next_deadline(), None);
+    }
+
+    #[test]
+    fn take_vanished_removes_only_the_ids_that_are_not_listed() {
+        let mut open = HashMap::from([
+            ("a".to_string(), 1),
+            ("b".to_string(), 2),
+            ("c".to_string(), 3),
+        ]);
+
+        let vanished = take_vanished(&mut open, &["b", "d"]);
+
+        assert_eq!(vanished, vec![("a".to_string(), 1), ("c".to_string(), 3)]);
+        assert_eq!(open, HashMap::from([("b".to_string(), 2)]));
+    }
+
+    #[test]
+    fn an_empty_listing_takes_every_open_connection() {
+        let mut open = HashMap::from([("a".to_string(), 1), ("b".to_string(), 2)]);
+
+        let vanished = take_vanished(&mut open, &[]);
+
+        assert_eq!(vanished, vec![("a".to_string(), 1), ("b".to_string(), 2)]);
+        assert!(open.is_empty());
+    }
+
+    #[test]
+    fn a_listing_of_every_open_id_takes_nothing() {
+        let mut open = HashMap::from([("a".to_string(), 1), ("b".to_string(), 2)]);
+
+        assert!(take_vanished(&mut open, &["b", "a", "c"]).is_empty());
+        assert_eq!(
+            open,
+            HashMap::from([("a".to_string(), 1), ("b".to_string(), 2)])
+        );
+    }
+
+    #[test]
+    fn drop_vanished_also_drops_the_queued_sends_of_a_removed_output() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler
+            .send_batch(
+                vec![
+                    msg("a", 0x01, Some(NOW_MS + 10.0)),
+                    msg("a", 0x02, Some(NOW_MS + 20.0)),
+                    msg("b", 0x03, Some(NOW_MS + 10.0)),
+                ],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+        let mut open = HashMap::from([("a".to_string(), 1), ("b".to_string(), 2)]);
+
+        let vanished = scheduler.drop_vanished(&mut open, &["b"]);
+
+        assert_eq!(vanished, vec![("a".to_string(), 1)]);
+        assert_eq!(open, HashMap::from([("b".to_string(), 2)]));
+        scheduler.drain_due(
+            base + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
+        assert_eq!(sink.sent, vec![("b".to_string(), vec![0x03])]);
+    }
+
+    #[test]
+    fn drop_vanished_keeps_every_queued_send_when_nothing_vanished() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler
+            .send_batch(
+                vec![
+                    msg("a", 0x01, Some(NOW_MS + 10.0)),
+                    msg("b", 0x03, Some(NOW_MS + 10.0)),
+                    msg("a", 0x02, Some(NOW_MS + 20.0)),
+                ],
+                base,
+                NOW_MS,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+        let mut open = HashMap::from([("a".to_string(), 1), ("b".to_string(), 2)]);
+
+        assert!(scheduler.drop_vanished(&mut open, &["a", "b"]).is_empty());
+        assert_eq!(
+            scheduler.next_deadline(),
+            Some(base + Duration::from_millis(10))
+        );
+
+        scheduler.drain_due(
+            base + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
+        assert_eq!(
+            sink.sent,
+            vec![
+                ("a".to_string(), vec![0x01]),
+                ("b".to_string(), vec![0x03]),
+                ("a".to_string(), vec![0x02]),
+            ]
+        );
     }
 }
