@@ -4,15 +4,11 @@
 (() => {
   if (window.top !== window) return;
 
-  const LOG_ENDPOINT = "/__ep133-debug-log";
   const POLL_MS = 1000;
   const STATS_MS = 5000;
 
   const log = (message) =>
-    fetch(LOG_ENDPOINT, {
-      method: "POST",
-      body: `${new Date().toISOString()} [tauri-poc] ${message}\n`,
-    }).catch(() => {});
+    window.__TAURI__.core.invoke("log_lines", { lines: [`[tauri-poc] ${message}`] }).catch(() => {});
 
   addEventListener("DOMContentLoaded", () => {
     const message =
@@ -20,7 +16,6 @@
       `Worker=${typeof Worker} WebAssembly=${typeof WebAssembly} ` +
       `nativeWebMidi=${nativeWebMidi} ua=${navigator.userAgent}`;
     log(message);
-    window.__TAURI__.core.invoke("log_lines", { lines: [message] }).catch(() => {});
   });
 
   const nativeWebMidi = Boolean(navigator.requestMIDIAccess);
@@ -203,9 +198,17 @@
           const created = new Shim(id, name);
           ports.set(key, created);
           changed.push(created);
-        } else if (port.state !== "connected") {
-          port.state = "connected";
-          changed.push(port);
+          log(`port ${type} appeared id=${id} name="${name}"`);
+        } else {
+          if (port.name !== name) {
+            log(`port ${type} renamed id=${id} name="${port.name}" -> "${name}"`);
+            port.name = name;
+          }
+          if (port.state !== "connected") {
+            port.state = "connected";
+            changed.push(port);
+            log(`port ${type} appeared id=${id} name="${port.name}"`);
+          }
         }
       }
     }
@@ -213,6 +216,7 @@
       if (!seen.has(key) && port.state === "connected") {
         port.state = "disconnected";
         changed.push(port);
+        log(`port ${port.type} disappeared id=${port.id} name="${port.name}"`);
       }
     }
     for (const access of accesses) {
