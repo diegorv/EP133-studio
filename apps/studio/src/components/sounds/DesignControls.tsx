@@ -217,6 +217,7 @@ function AdsrEnvelopeSvg({ target }: { target: Record<string, unknown> }) {
       <path d={d} fill="none" stroke="var(--color-te-ink)" strokeWidth={1.25} />
       {pts.slice(1, 5).map((p, idx) => (
         <circle
+          // biome-ignore lint/suspicious/noArrayIndexKey: the four envelope handles are a fixed list in a fixed order
           key={idx}
           cx={p.x}
           cy={p.y}
