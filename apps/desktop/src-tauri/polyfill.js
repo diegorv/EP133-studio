@@ -128,19 +128,13 @@
     if (!pumping) pump();
   }
 
-  setInterval(async () => {
+  setInterval(() => {
     if (stats.batches === 0) return;
     const { batches, messages, bytes, rttTotal, rttMax } = stats;
     Object.assign(stats, { batches: 0, messages: 0, bytes: 0, rttTotal: 0, rttMax: 0 });
-    const timing = await invoke("midi_stats").catch(() => null);
-    const describe = (label, t) =>
-      t?.count
-        ? ` ${label}=${t.count} ${label}Avg=${(t.totalUs / t.count / 1000).toFixed(2)}ms ${label}Max=${(t.maxUs / 1000).toFixed(2)}ms`
-        : "";
-    const lateText = describe("late", timing?.scheduled) + describe("ipc", timing?.ipc);
     log(
       `bridge ${STATS_MS / 1000}s: batches=${batches} messages=${messages} bytes=${bytes} ` +
-        `invokeAvg=${(rttTotal / batches).toFixed(2)}ms invokeMax=${rttMax.toFixed(2)}ms${lateText}`,
+        `invokeAvg=${(rttTotal / batches).toFixed(2)}ms invokeMax=${rttMax.toFixed(2)}ms`,
     );
   }, STATS_MS);
 
