@@ -2,7 +2,8 @@
   "name": "@ep133/desktop",
   "private": true,
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "icon": "tauri icon ../site/src/app/icon.svg"
   },
   "devDependencies": {
     "@tauri-apps/cli": "~2.13.0"
