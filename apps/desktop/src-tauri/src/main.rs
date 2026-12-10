@@ -7,6 +7,7 @@ use bridge_core::{summary_line, OutMessage, Scheduler, Sink, StatsSnapshot};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -241,6 +242,45 @@ fn run_scheduler(shared: SharedOutputs) {
     }
 }
 
+/// The scheduler thread's QoS as it started, reported to `.setup()` because the thread starts before
+/// the log plugin installs its logger.
+#[derive(Debug, PartialEq, Eq)]
+enum SchedulerQos {
+    UserInteractive,
+    Skipped,
+    Failed(i32),
+}
+
+impl std::fmt::Display for SchedulerQos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SchedulerQos::UserInteractive => f.write_str("user-interactive"),
+            SchedulerQos::Skipped => f.write_str("skipped by EP133_SKIP_QOS"),
+            SchedulerQos::Failed(code) => write!(f, "failed: {code}"),
+        }
+    }
+}
+
+/// Raises the calling thread to `QOS_CLASS_USER_INTERACTIVE` and returns the call's result.
+#[cfg(target_os = "macos")]
+fn set_user_interactive_qos() -> i32 {
+    // SAFETY: changes only the calling thread's QoS and passes no pointers.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
+    }
+}
+
+/// Takes the skip value rather than reading the environment, so the tests never touch it.
+fn scheduler_qos(skip: Option<&OsStr>, set_qos: impl FnOnce() -> i32) -> SchedulerQos {
+    if skip == Some(OsStr::new("1")) {
+        return SchedulerQos::Skipped;
+    }
+    match set_qos() {
+        0 => SchedulerQos::UserInteractive,
+        code => SchedulerQos::Failed(code),
+    }
+}
+
 /// Logs the lateness window and session every [`STATS_MS`]. The outputs lock covers only the roll
 /// and the session copy; formatting and the `log` calls run with it released, so the logger's file
 /// I/O cannot hold up the scheduler.
@@ -263,9 +303,15 @@ fn run_stats(shared: SharedOutputs) {
 fn main() {
     let outputs = SharedOutputs::default();
     let scheduler = outputs.clone();
+    // `sync_channel(1)` fits the one result, so the send never blocks the scheduler thread.
+    let (qos_tx, qos_rx) = std::sync::mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("midi-scheduler".into())
-        .spawn(move || run_scheduler(scheduler))
+        .spawn(move || {
+            let skip = std::env::var_os("EP133_SKIP_QOS");
+            let _ = qos_tx.send(scheduler_qos(skip.as_deref(), set_user_interactive_qos));
+            run_scheduler(scheduler);
+        })
         .expect("start MIDI scheduler");
 
     tauri::Builder::default()
@@ -306,7 +352,7 @@ fn main() {
             midi_stats,
             log_lines,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let log_dir = app.path().app_log_dir().map_or_else(
                 |error| format!("unavailable: {error}"),
                 |dir| dir.display().to_string(),
@@ -316,6 +362,13 @@ fn main() {
                 app.package_info().name,
                 app.package_info().version
             );
+            // Logged here, not on the scheduler thread: that thread starts before the log plugin
+            // installs its logger, so a log call there at start can be dropped.
+            match qos_rx.recv() {
+                Ok(SchedulerQos::Failed(code)) => log::warn!("scheduler QoS: failed: {code}"),
+                Ok(qos) => log::info!("scheduler QoS: {qos}"),
+                Err(_) => log::warn!("scheduler QoS: the scheduler thread stopped before reporting"),
+            }
             // midir#78 and the main run loop: the notification client must exist before any midir
             // client, and the run loop is already running here.
             midi_notifications::start(app);
@@ -338,8 +391,11 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{get_or_create, log_lines};
+    use super::{get_or_create, log_lines, scheduler_qos, SchedulerQos};
+    #[cfg(target_os = "macos")]
+    use super::set_user_interactive_qos;
     use std::cell::Cell;
+    use std::ffi::OsStr;
     use std::sync::Mutex;
 
     #[test]
@@ -399,6 +455,49 @@ mod tests {
                 ("INFO".to_string(), "second page line".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn the_skip_toggle_skips_the_qos_call() {
+        let qos = scheduler_qos(Some(OsStr::new("1")), || panic!("must not be called"));
+        assert_eq!(qos, SchedulerQos::Skipped);
+        assert_eq!(qos.to_string(), "skipped by EP133_SKIP_QOS");
+    }
+
+    #[test]
+    fn no_skip_value_or_a_value_other_than_one_applies_qos() {
+        assert_eq!(scheduler_qos(None, || 0), SchedulerQos::UserInteractive);
+        assert_eq!(scheduler_qos(Some(OsStr::new("0")), || 0), SchedulerQos::UserInteractive);
+        assert_eq!(SchedulerQos::UserInteractive.to_string(), "user-interactive");
+    }
+
+    #[test]
+    fn a_failed_qos_call_reports_its_code() {
+        let qos = scheduler_qos(None, || 22);
+        assert_eq!(qos, SchedulerQos::Failed(22));
+        assert_eq!(qos.to_string(), "failed: 22");
+    }
+
+    /// Checks the real call on a spawned thread: the call changes the calling thread only, so asking
+    /// from the test's own thread would set the wrong one.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_qos_call_sets_user_interactive_on_the_calling_thread() {
+        let class = std::thread::spawn(|| {
+            assert_eq!(set_user_interactive_qos(), 0);
+            let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+            let mut priority = 0;
+            // SAFETY: both out-parameters point at initialized locals, and the call reads only the
+            // current thread.
+            let result = unsafe {
+                libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut priority)
+            };
+            assert_eq!(result, 0);
+            class
+        })
+        .join()
+        .expect("the QOS thread");
+        assert_eq!(class as u32, libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE as u32);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # 58: Scheduler thread at USER_INTERACTIVE QoS, with a skip toggle for the before/after run
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** XS · **Wave:** 4 · **Plan refs:** D7, Phase 2, Phase 7
 
@@ -44,14 +44,63 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes with the four tests above, and they fail to compile without the change
-- [ ] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes
-- [ ] In `apps/desktop/src-tauri/Cargo.toml`, `libc` appears only under `[target.'cfg(target_os = "macos")'.dependencies]`. The `apps/desktop/src-tauri/Cargo.lock` diff only adds `"libc"` to the root package's dependencies, `libc` stays at 0.2.191, and `git diff --exit-code -- Cargo.lock` passes at the repo root
-- [ ] `grep -rn pthread_set_qos_class_self_np apps/desktop/src-tauri --include='*.rs' --exclude-dir=target` prints one line, in the entry module, inside `set_user_interactive_qos`, with a `// SAFETY:` comment on the `unsafe` block. It is called only from the scheduler spawn closure
-- [ ] `run_scheduler` contains no `log` macro call
-- [ ] `pnpm tauri dev` from `apps/desktop` prints exactly one `scheduler QoS: user-interactive` line at startup, on the terminal and in the log file from 25. `EP133_SKIP_QOS=1 pnpm tauri dev` prints exactly one `scheduler QoS: skipped by EP133_SKIP_QOS` line instead
-- [ ] The README paragraph names `EP133_SKIP_QOS=1`, the dev command, the Finder caveat and the Terminal command for the binary inside the bundle
+- [x] `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes with the four tests above, and they fail to compile without the change
+- [x] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes
+- [x] In `apps/desktop/src-tauri/Cargo.toml`, `libc` appears only under `[target.'cfg(target_os = "macos")'.dependencies]`. The `apps/desktop/src-tauri/Cargo.lock` diff only adds `"libc"` to the root package's dependencies, `libc` stays at 0.2.191, and `git diff --exit-code -- Cargo.lock` passes at the repo root
+- [x] `grep -rn pthread_set_qos_class_self_np apps/desktop/src-tauri --include='*.rs' --exclude-dir=target` prints one line, in the entry module, inside `set_user_interactive_qos`, with a `// SAFETY:` comment on the `unsafe` block. It is called only from the scheduler spawn closure
+- [x] `run_scheduler` contains no `log` macro call
+- [x] `pnpm tauri dev` from `apps/desktop` prints exactly one `scheduler QoS: user-interactive` line at startup, on the terminal and in the log file from 25. `EP133_SKIP_QOS=1 pnpm tauri dev` prints exactly one `scheduler QoS: skipped by EP133_SKIP_QOS` line instead
+- [x] The README paragraph names `EP133_SKIP_QOS=1`, the dev command, the Finder caveat and the Terminal command for the binary inside the bundle
 
 ## Open questions
 
 - QoS baseline (moved from 33, also listed in the README's open questions): keep `EP133_SKIP_QOS` so one build records lateness before and after QoS, or drop the toggle and record only after QoS, as the plan's Phase 2 acceptance does? Default: keep it. Keeping it costs one env read, one enum variant and one README line, and gives 52 a measured QoS effect instead of a comparison against the POC's 5 s averages, which came from a different build and a coarser stat. Dropping it removes that code, and 52 then records only the QoS-on numbers plus the POC baseline.
+
+## Comments
+
+Took the Default on the open question: keep `EP133_SKIP_QOS`. It costs one env read, one enum variant
+and one README line, and it gives 52 a before/after from one build.
+
+Verified on this worktree (branch `t3/scheduler-qos-toggle`), with `CARGO_TARGET_DIR` on the shared
+target dir:
+
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: 12 passed. Before the
+  implementation the new tests failed to compile (`no SchedulerQos in the root`, `no libc in this
+  scope`). Two mutations each made a test fail and were restored: treating any `EP133_SKIP_QOS` value
+  as skip broke `no_skip_value_or_a_value_other_than_one_applies_qos`; setting
+  `QOS_CLASS_UTILITY` instead broke the FFI test (`left: 17, right: 33`).
+- `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: passes.
+- `apps/desktop/src-tauri/Cargo.lock`: one added line, `"libc"` in the root package; `libc` stays
+  0.2.191; the root `Cargo.lock` is untouched.
+- `grep -rn pthread_set_qos_class_self_np apps/desktop/src-tauri --include='*.rs' --exclude-dir=target`
+  prints one line, `src/main.rs:266`, inside `set_user_interactive_qos`, with a `// SAFETY:` comment;
+  the only caller is the scheduler spawn closure.
+- Dev, no env:
+  `[2026-12-10][21:40:05][ep133_desktop][INFO] scheduler QoS: user-interactive`
+- Dev, `EP133_SKIP_QOS=1`:
+  `[2026-12-10][21:40:20][ep133_desktop][INFO] scheduler QoS: skipped by EP133_SKIP_QOS`
+
+Each run printed its line exactly once, in the terminal output and in
+`~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`. Bundle output landed under the shared
+target dir (`$CARGO_TARGET_DIR/release/bundle/macos/`); the README keeps the default
+`src-tauri/target/...` path that a normal build uses.
+
+Reasoned, not tested:
+
+- The QoS call fails: `scheduler_qos` returns `Failed(code)`, `.setup()` logs it with `log::warn!`. The
+  FFI test proves the success path only; nothing simulates a non-zero return.
+- The skip value is set: covered by `the_skip_toggle_skips_the_qos_call`, which asserts the closure is
+  never called. The env read itself (`std::env::var_os`) is untested and was not exercised with a value
+  other than `"1"`, so `"0"` and `"true"` taking the QoS path is test-backed only through the pure
+  function.
+- The scheduler thread panics before it sends: the sender drops, so `recv()` returns `Err` without
+  blocking and `.setup()` logs `scheduler QoS: the scheduler thread stopped before reporting` instead of
+  failing. Reasoned from the channel lifetime; not exercised.
+- The thread is slow to start: `.setup()` blocks on `recv()` until the result arrives. In both runs the
+  line was in the log before the window appeared; no timeout was added.
+
+Safety note from the runtime checks: the first `pnpm tauri dev` attempt stayed open while I edited
+`main.rs`, and ~30 s after the page loaded the app opened the EP-133 input and output on its own and
+started sending batches (the page restored its previous state from the shared origin's storage). I
+stopped it then; the two counted runs above were stopped within about a second of the QoS line, before
+the page loads, and their logs show no port listing or send.
