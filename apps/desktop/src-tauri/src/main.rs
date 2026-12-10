@@ -3,7 +3,7 @@
 
 mod midi_notifications;
 
-use bridge_core::{summary_line, OutMessage, Scheduler, Sink, StatsSnapshot};
+use bridge_core::{summary_line, take_vanished, OutMessage, Scheduler, Sink, StatsSnapshot};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -114,27 +114,59 @@ fn get_or_create<'a, T, E>(
 }
 
 fn list_ports(bridge: &Bridge) -> Result<Ports, String> {
-    let mut enumerator = bridge.enumerator.lock().unwrap();
-    let created = enumerator.is_none();
-    let (input, output) = get_or_create(&mut enumerator, || {
-        let input = new_input("enumerator").map_err(err)?;
-        let output = new_output("enumerator").map_err(err)?;
-        Ok::<(MidiInput, MidiOutput), String>((input, output))
-    })?;
-    if created {
-        log::info!("CoreMIDI port enumerator created");
+    let ports = {
+        let mut enumerator = bridge.enumerator.lock().unwrap();
+        let created = enumerator.is_none();
+        let (input, output) = get_or_create(&mut enumerator, || {
+            let input = new_input("enumerator").map_err(err)?;
+            let output = new_output("enumerator").map_err(err)?;
+            Ok::<(MidiInput, MidiOutput), String>((input, output))
+        })?;
+        if created {
+            log::info!("CoreMIDI port enumerator created");
+        }
+        let inputs = input
+            .ports()
+            .iter()
+            .map(|port| PortInfo { id: port.id(), name: input.port_name(port).unwrap_or_default() })
+            .collect();
+        let outputs = output
+            .ports()
+            .iter()
+            .map(|port| PortInfo { id: port.id(), name: output.port_name(port).unwrap_or_default() })
+            .collect();
+        Ports { inputs, outputs }
+    };
+    // After the enumerator lock is released, so the two never overlap. A failed listing returns
+    // above and cleans up nothing: the ports are unknown, not gone.
+    close_vanished(bridge, &ports);
+    Ok(ports)
+}
+
+/// Closes every open connection whose id is missing from `ports` and drops its queued sends, so the
+/// bridge holds nothing for a port that is gone. Sources and destinations have different unique
+/// ids, so each list is compared only with its own. One lock at a time, none held while closing.
+fn close_vanished(bridge: &Bridge, ports: &Ports) {
+    let listed: Vec<&str> = ports.outputs.iter().map(|port| port.id.as_str()).collect();
+    let vanished = {
+        let mut outputs = bridge.outputs.0.lock().unwrap();
+        let Outputs { open, scheduler } = &mut *outputs;
+        scheduler.drop_vanished(open, &listed)
+    };
+    for (id, connection) in vanished {
+        connection.close();
+        log::info!("closed vanished output id={id}, queued sends dropped");
     }
-    let inputs = input
-        .ports()
-        .iter()
-        .map(|port| PortInfo { id: port.id(), name: input.port_name(port).unwrap_or_default() })
-        .collect();
-    let outputs = output
-        .ports()
-        .iter()
-        .map(|port| PortInfo { id: port.id(), name: output.port_name(port).unwrap_or_default() })
-        .collect();
-    Ok(Ports { inputs, outputs })
+
+    let listed: Vec<&str> = ports.inputs.iter().map(|port| port.id.as_str()).collect();
+    let vanished = {
+        let mut inputs = bridge.inputs.lock().unwrap();
+        take_vanished(&mut inputs, &listed)
+    };
+    for (id, connection) in vanished {
+        connection.close();
+        log::info!("closed vanished input id={id}");
+    }
 }
 
 #[tauri::command]

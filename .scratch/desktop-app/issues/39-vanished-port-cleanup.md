@@ -1,6 +1,6 @@
 # 39: Close connections and drop queued sends for ports that disappear
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 4 · **Plan refs:** Phase 4, D6, R4
 
@@ -63,12 +63,80 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes and runs the five tests above. They were written first and seen failing against the stub.
-- [ ] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` (02's CI command) passes and lists them.
-- [ ] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core | grep -iE 'tauri|midir'` still prints nothing.
-- [ ] Review of `main.rs`: the cleanup is called only from `list_ports`, on its success path, after the enumerator lock is released. Inputs are compared with `ports.inputs` and outputs with `ports.outputs`. Each vanished id is closed with `.close()` and logs one `log::info!` line. No two of the enumerator, outputs and inputs locks are held at once.
-- [ ] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `git diff main -- apps/desktop/src-tauri/polyfill.js` is empty.
+- [x] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes and runs the five tests above. They were written first and seen failing against the stub.
+- [x] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` (02's CI command) passes and lists them.
+- [x] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core | grep -iE 'tauri|midir'` still prints nothing.
+- [x] Review of `main.rs`: the cleanup is called only from `list_ports`, on its success path, after the enumerator lock is released. Inputs are compared with `ports.inputs` and outputs with `ports.outputs`. Each vanished id is closed with `.close()` and logs one `log::info!` line. No two of the enumerator, outputs and inputs locks are held at once.
+- [x] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `git diff main -- apps/desktop/src-tauri/polyfill.js` is empty.
 
 ## Open questions
 
 - Close vanished connections, or only drop their queued sends? Closing (what this ticket builds) keeps Rust state equal to the listed ports. The cost is that a non-EP-133 output the page left open stays dead after a replug until the user reconnects, or until 49 lands. Dropping only the queue keeps whatever CoreMIDI does on its own after a replug. The cost is a dead connection per unplug for a page that never closes it, and it is still unknown whether CoreMIDI revives the old connection (H1, 57). The EP-133 file session closes its ports on `statechange` either way, so it is not affected.
+
+## Comments
+
+The open question is settled the way the ticket built it: close vanished connections and drop their
+queued sends. Dropping only the queue would leave a dead connection per unplug for a page that never
+closes it, and whether CoreMIDI revives such a connection is still unknown (H1, 57). The cost is the
+one the ticket names: a non-EP-133 output the page left open stays dead after a replug until the user
+reconnects through the connection menu, or until 49's automatic reopen. The EP-133 file session is
+unaffected because it closes its ports on `statechange`.
+
+What this pass verified:
+
+- `cargo test --locked -p bridge-core`: 24 passed (the 19 that were there plus the five new ones).
+  The five were written against a stub returning an empty `Vec`. Three failed against it:
+  `take_vanished_removes_only_the_ids_that_are_not_listed`,
+  `an_empty_listing_takes_every_open_connection` and
+  `drop_vanished_also_drops_the_queued_sends_of_a_removed_output`. The two whose expected result is
+  "nothing changes" pass against a stub by construction, so each was shown to fail under one
+  targeted mutation, then restored: `a_listing_of_every_open_id_takes_nothing` (remove every entry
+  regardless of the list) and `drop_vanished_keeps_every_queued_send_when_nothing_vanished` (clear
+  the listed ids instead of the vanished ones).
+- `cargo test --locked --workspace`: 24 bridge-core + 12 app tests pass. 33's four drain tests and
+  34's notification tests are untouched and green.
+- `cargo build --locked`: passes, no warning.
+- `git diff main -- apps/desktop/src-tauri/polyfill.js`: empty.
+- `cargo tree ... -p bridge-core`: no dependency line names tauri or midir. As 21 and 55 record, the
+  literal command also matches the root line, whose own path contains `src-tauri`; with
+  `... -e normal --prefix none | tail -n +2 | grep -iE '^(tauri|midir)( |-)'` the grep prints
+  nothing. bridge-core still depends on serde only.
+- No app was launched and no MIDI port was opened or closed; the tests build no CoreMIDI client.
+
+Reasoned but not tested, the `list_ports` wiring needs real midir connections (the device check is
+57):
+
+| Path | Exercised or reasoned |
+| --- | --- |
+| An input vanishes | reasoned at the wiring level: `take_vanished` on the inputs map with `ports.inputs` ids, then `.close()` and one `info` line per id with no lock held. The removal itself is covered by the `take_vanished` tests. |
+| An output vanishes | reasoned at the wiring level: `drop_vanished` under the outputs lock, then `.close()` and one `info` line. The removal is covered by the `drop_vanished` tests. |
+| A port vanishes while a send for it is queued | reasoned at the wiring level; the queue drop is `drop_vanished_also_drops_the_queued_sends_of_a_removed_output`. |
+| A port vanishes and comes back within one poll | reasoned: no listing ever sees it missing, so nothing is cleaned; a listed id is left alone by `take_vanished` (`a_listing_of_every_open_id_takes_nothing`). Out of scope per the ticket; 57 records it. |
+| `list_ports` fails | reasoned: the `?` returns before `close_vanished`, so nothing is closed and nothing is dropped. |
+| Ids compared for inputs vs outputs | reasoned: `list_ports` builds the two lists separately and `close_vanished` compares `ports.outputs` only with the output map and `ports.inputs` only with the input map. |
+
+Interleavings:
+
+- Cleanup vs `run_scheduler`: both take `bridge.outputs.0`. Removing the connection and clearing its
+  queue happen in one critical section, so the scheduler thread cannot drain an entry for a vanished
+  id between the two. Once released, that id is absent from the map, so any later entry for it fails
+  in `Connections::send` and is ignored (50 reports those). No condvar wake-up is needed: if the
+  removed entry was the head, the thread wakes at the old deadline, peeks the new head and waits
+  again, so it can wake early but never late.
+- Cleanup vs `midi_send`: serialized by the outputs mutex. If `midi_send` gets it first, its queued
+  entries are cleared by the cleanup that follows; if the cleanup gets it first, entries queued
+  after it target a missing output and are dropped by the drain with an ignored error.
+- Cleanup vs the enumerator lock: `close_vanished` runs after `list_ports`' block ends, so the
+  enumerator guard is already dropped and the two never overlap. `midi_ports`, 48's watcher and
+  `midi_watch_ports` still serialize their listings on that lock.
+- Cleanup vs `midi_open_*`/`midi_close_*` for the same id: `midi_close_*` on an id the cleanup
+  already removed is a silent no-op (`remove` returns `None`), which is what the contract with 36
+  and 49 asks. If an open for a vanished id slips in between the removal and the next listing, its
+  connection stays until that listing removes it, at most one poll (or one watcher push) later. A
+  close racing the cleanup takes the same map lock, so exactly one of them gets the entry and
+  `.close()` runs once.
+- The page still holding the port open in `polyfill.js` after Rust closed it: the page's
+  `connection` stays `"open"`, so its next `midi_send` reaches the sink and fails silently until 50.
+  Reusing the port needs a new `midi_open_*`, which the connection menu does after
+  `closeHardwareMidi`; the EP-133 file session's own close after `statechange` is the silent no-op
+  above. This is the effect the ticket's "Contract with the page" and 49 describe.
