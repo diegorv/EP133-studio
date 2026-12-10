@@ -52,6 +52,25 @@ pnpm tauri build
 
 The bundle lands at `src-tauri/target/release/bundle/macos/koko.133studio.app`.
 
+## Logs
+
+Dev and release builds write `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, because
+they share the identifier:
+
+```sh
+tail -f "$HOME/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log"
+```
+
+Each file is capped at 5 MB; a full file is renamed to `koko.133studio.log_<date>.log` and the newest
+five are kept. `pnpm tauri dev` also prints the lines on the terminal.
+
+The file name is set explicitly in `main.rs`. The plugin derives the active file name with
+`Path::with_extension("log")`, which replaces everything after the last dot, so its default name
+`koko.133studio` would shorten to `koko.log`.
+
+In dev, the Studio's own debug log and the polyfill's `log()` lines still go to
+`apps/studio/logs/ep133-debug.log` through the Vite dev route, not to this file.
+
 ## Install and run
 
 ```sh
