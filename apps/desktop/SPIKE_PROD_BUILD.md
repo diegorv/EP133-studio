@@ -101,7 +101,24 @@ built `koii_wasm_bg.wasm` returns `application/wasm` and compiles with
 
 `navigator.mediaDevices` is `undefined` in this webview although the context is secure. That is a
 finding outside the D3 trigger set. Only its existence was checked; `getUserMedia` was not called,
-because the app has no `NSMicrophoneUsageDescription` yet (ticket 24).
+because the app had no `NSMicrophoneUsageDescription` yet (ticket 24).
+
+On 2026-12-10, ticket 24 re-ran the same existence check on a release `.app` built with this
+ticket's changes. That build is ad-hoc signed with the hardened runtime on
+(`flags=0x10002(adhoc,runtime)`), carries the `com.apple.security.device.audio-input` entitlement,
+and has `NSMicrophoneUsageDescription` in the bundle's `Info.plist`. It was built from ticket branch
+commit `11385a3` (changes 1 to 6) plus commit `49151a3` on the local, never-merged branch
+`spike/mediadevices-check`, which adds a temporary `probe_log(line)` command that appends to
+`/tmp/ep133-mediadevices.ndjson` and an initialization script that waits for `DOMContentLoaded`
+plus two seconds and checks existence only. The file holds one line:
+
+```json
+{"location_origin":"tauri://localhost","isSecureContext":true,"mediaDevices":"object","getUserMedia":"function","enumerateDevices":"function","getDisplayMedia":"function"}
+```
+
+`navigator.mediaDevices` exists in that build, and the three functions have the expected types. The
+record says nothing about which of the two changes, the usage description or the entitlement, made
+the difference.
 
 Effect on the Studio, from the source: until `navigator.mediaDevices` exists, these do not work in
 the desktop app.
@@ -117,11 +134,10 @@ the desktop app.
 - `audio/preview-output.ts`: `outputs()` returns an empty list without an error, so the preview
   output picker lists no devices.
 
-Open risk, follow-up owned by ticket 24: once `NSMicrophoneUsageDescription` and the audio-input
-entitlement are in the release build, re-run the probe's `mediaDevices` line on the release `.app`
-(existence only, no `getUserMedia` call) and record the result in this note. Whether those two
-changes make `navigator.mediaDevices` appear is not known. If it is still `undefined` after 24, it
-blocks HC-08 and HC-09 in ticket 40 and needs its own ticket.
+Follow-up owned by ticket 24: re-run the probe's `mediaDevices` line on the release `.app` with
+`NSMicrophoneUsageDescription` and the audio-input entitlement (existence only, no `getUserMedia`
+call). Ticket 24 did this on 2026-12-10; the result is above. HC-08 and HC-09 in ticket 40 are where
+recording itself is checked.
 
 ## Hand checks for 26
 

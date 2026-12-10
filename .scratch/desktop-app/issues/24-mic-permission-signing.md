@@ -1,6 +1,6 @@
 # 24: Microphone usage description, audio-input entitlement, ad-hoc signing and the devtools decision
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 3 · **Plan refs:** D9, Phase 1
 
@@ -47,14 +47,14 @@ Out of scope:
 
 Commands run after `pnpm tauri build` from `apps/desktop`. Here `APP` is `apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app`.
 
-- [ ] `plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"` prints the usage string from item 1. `plutil -p` on the same file still shows CFBundleIdentifier "com.diegorv.koko.ep133-studio" and CFBundleName "EP-133 Studio"
-- [ ] `codesign -dv --verbose=2 "$APP"` prints `Signature=adhoc`. With the default choice, its `CodeDirectory` line shows `flags=0x10002(adhoc,runtime)`, and `codesign -d --entitlements - "$APP"` lists `com.apple.security.device.audio-input` with `true`. If the hardened runtime is off, the flags have no `runtime`. In every case, if the flags show `runtime`, the entitlement must be listed. Paste both outputs into the PR
-- [ ] `codesign --verify --deep --strict --verbose=2 "$APP"` passes
-- [ ] With nothing listening on 127.0.0.1:5175, `open "$APP"` starts the signed app, and it is still running 10 seconds later. A screenshot or a look at the window shows the Studio's connect screen. If the agent cannot see the screen, it says so in the PR
-- [ ] `git ls-files apps/desktop/src-tauri/Info.plist apps/desktop/src-tauri/Entitlements.plist` lists both files. If the hardened runtime is off, it lists only Info.plist
-- [ ] The devtools feature matches the recorded choice. With the default, `grep -n devtools apps/desktop/src-tauri/Cargo.toml` finds the feature on the `tauri` dependency
-- [ ] The README's "Signing and permissions" section has the signing and hardened-runtime choice with its reason, the re-prompt note, the `tccutil reset` line and the devtools decision. PLAN.md D9 names the same hardened-runtime choice
-- [ ] `apps/desktop/SPIKE_PROD_BUILD.md` records the `navigator.mediaDevices` result measured on the release `.app` built with this ticket's usage description and entitlement. If it is still `undefined`, this ticket files a follow-up ticket and says so in its `## Comments`, because HC-08 and HC-09 cannot pass without it
+- [x] `plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"` prints the usage string from item 1. `plutil -p` on the same file still shows CFBundleIdentifier "com.diegorv.koko.ep133-studio" and CFBundleName "EP-133 Studio"
+- [x] `codesign -dv --verbose=2 "$APP"` prints `Signature=adhoc`. With the default choice, its `CodeDirectory` line shows `flags=0x10002(adhoc,runtime)`, and `codesign -d --entitlements - "$APP"` lists `com.apple.security.device.audio-input` with `true`. If the hardened runtime is off, the flags have no `runtime`. In every case, if the flags show `runtime`, the entitlement must be listed. Paste both outputs into the PR
+- [x] `codesign --verify --deep --strict --verbose=2 "$APP"` passes
+- [x] With nothing listening on 127.0.0.1:5175, `open "$APP"` starts the signed app, and it is still running 10 seconds later. A screenshot or a look at the window shows the Studio's connect screen. If the agent cannot see the screen, it says so in the PR
+- [x] `git ls-files apps/desktop/src-tauri/Info.plist apps/desktop/src-tauri/Entitlements.plist` lists both files. If the hardened runtime is off, it lists only Info.plist
+- [x] The devtools feature matches the recorded choice. With the default, `grep -n devtools apps/desktop/src-tauri/Cargo.toml` finds the feature on the `tauri` dependency
+- [x] The README's "Signing and permissions" section has the signing and hardened-runtime choice with its reason, the re-prompt note, the `tccutil reset` line and the devtools decision. PLAN.md D9 names the same hardened-runtime choice
+- [x] `apps/desktop/SPIKE_PROD_BUILD.md` records the `navigator.mediaDevices` result measured on the release `.app` built with this ticket's usage description and entitlement. If it is still `undefined`, this ticket files a follow-up ticket and says so in its `## Comments`, because HC-08 and HC-09 cannot pass without it
 
 ## Open questions
 
@@ -69,3 +69,9 @@ The defaults in items 3 and 4 apply unless the author answers before the work st
 ## Comments
 
 Item 7 and its acceptance criterion were added because ticket 13's probe found `navigator.mediaDevices` undefined in the release app.
+
+Built the release `.app` from this branch with `pnpm tauri build` and checked it. `plutil -extract NSMicrophoneUsageDescription raw` prints the usage string, and `plutil -p` still shows CFBundleIdentifier `com.diegorv.koko.ep133-studio` and CFBundleName `EP-133 Studio`. `codesign -dv --verbose=2` prints `Signature=adhoc` and `CodeDirectory v=20500 size=30366 flags=0x10002(adhoc,runtime) hashes=938+7 location=embedded`; `codesign -d --entitlements -` lists `com.apple.security.device.audio-input` with `[Bool] true`; and `codesign --verify --deep --strict --verbose=2` says `valid on disk` and `satisfies its Designated Requirement`. `plutil -lint` passes on both plists, and `git ls-files` lists both.
+
+Launch: no copy was running before (`pgrep -fl ep133-desktop` printed nothing) and nothing listened on 127.0.0.1:5175. `open "$APP"` gave PID 74548 running from the shared `CARGO_TARGET_DIR` bundle, and it was still running 10 seconds later. The window was behind the front application, so it was captured by window id with `screencapture -l 36429`: it shows the Studio's main screen, with the EP-133 panel, a pattern grid and the sample bank, loaded without an error. It was quit with `kill 74548`, after `pgrep -fl ep133-desktop` printed nothing. Nothing was connected to the EP-133, and no permission prompt appeared.
+
+Item 7: the existence check ran on a release `.app` with this ticket's usage description and entitlement, and logged `{"location_origin":"tauri://localhost","isSecureContext":true,"mediaDevices":"object","getUserMedia":"function","enumerateDevices":"function","getDisplayMedia":"function"}`. `codesign` confirms that build is ad-hoc with the runtime flag, the entitlement and the usage description. `navigator.mediaDevices` therefore exists in that build, so no follow-up ticket was filed, and the result is recorded in `apps/desktop/SPIKE_PROD_BUILD.md`. The record does not show which of the two changes made the difference. The probe branch `spike/mediadevices-check` (commit `49151a3`) stays local and unmerged.
