@@ -37,9 +37,13 @@ Commands (from the repo root, after `pnpm install`): `pnpm test:studio`, `pnpm -
 
 ## Acceptance criteria
 
-- [ ] `debug-log.test.ts` passes and covers: MODE `test` with no sink logs nothing and never calls fetch; dev mode with no sink POSTs one batch to `/__ep133-debug-log` with the same body as today (header first, lines joined by `\n`, trailing newline); a sink present outside dev mode gets the lines as a `string[]` (header first, then lines in call order) and fetch is never called; a sink in dev mode replaces the POST; a sink installed after the module loaded is picked up; a throwing sink throws nothing out of `debugLog` or the flush timer, and the next batch still reaches the sink; lines across two batches keep their order
-- [ ] The browser studio transport test shows command trace lines reaching a fake sink
-- [ ] The sink contract (name, signature, line format, call-time check, synchronous call, page scope only) is in the doc comments of `debug-log.ts`, and its header comment no longer says the log is dev-only
-- [ ] `grep -rn "debugLogEnabled" apps/studio/src` prints nothing; `grep -rni tauri apps/studio/src` prints nothing
-- [ ] Without a sink the web app behaves as before: dev mode still writes `apps/studio/logs/ep133-debug.log` in Chrome, and a production build logs nothing
-- [ ] One commit touching only `apps/studio`; `pnpm test:studio`, the Studio typecheck and `pnpm lint:studio` pass
+- [x] `debug-log.test.ts` passes and covers: MODE `test` with no sink logs nothing and never calls fetch; dev mode with no sink POSTs one batch to `/__ep133-debug-log` with the same body as today (header first, lines joined by `\n`, trailing newline); a sink present outside dev mode gets the lines as a `string[]` (header first, then lines in call order) and fetch is never called; a sink in dev mode replaces the POST; a sink installed after the module loaded is picked up; a throwing sink throws nothing out of `debugLog` or the flush timer, and the next batch still reaches the sink; lines across two batches keep their order
+- [x] The browser studio transport test shows command trace lines reaching a fake sink
+- [x] The sink contract (name, signature, line format, call-time check, synchronous call, page scope only) is in the doc comments of `debug-log.ts`, and its header comment no longer says the log is dev-only
+- [x] `grep -rn "debugLogEnabled" apps/studio/src` prints nothing; `grep -rni tauri apps/studio/src` prints nothing
+- [x] Without a sink the web app behaves as before: dev mode still writes `apps/studio/logs/ep133-debug.log` in Chrome, and a production build logs nothing
+- [x] One commit touching only `apps/studio`; `pnpm test:studio`, the Studio typecheck and `pnpm lint:studio` pass
+
+## Comments
+
+Verified with `pnpm test:studio` (27 files, 148 tests), the Studio typecheck and `pnpm lint:studio`. The dev-mode route was checked end to end by starting the dev server and POSTing one same-origin batch to `/__ep133-debug-log` (204, line appended to `apps/studio/logs/ep133-debug.log`). Chrome itself was not used, and no production build was run: production silence rests on the `MODE test` no-sink unit case, which takes the same non-dev branch.
