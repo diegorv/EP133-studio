@@ -26,6 +26,15 @@ export interface BrowserTransportOptions {
 
 const EP133 = /ep[\s–-]*133|k\.o|ko[\s-]*ii/i;
 
+export function midiAccessError(reason: unknown): CommandError {
+  if ((reason as { name?: unknown } | null)?.name === "NotAllowedError") {
+    return new CommandError(
+      "MIDI SysEx permission is required. Allow it in Chrome’s site settings and retry.",
+    );
+  }
+  return new CommandError(String(reason));
+}
+
 export class BrowserTransport {
   readonly mode = "browser";
   private attempt?: AbortController;
@@ -49,10 +58,8 @@ export class BrowserTransport {
     const attempt = new AbortController();
     this.attempt = attempt;
     try {
-      const access = await navigator.requestMIDIAccess({ sysex: true }).catch(() => {
-        throw new CommandError(
-          "MIDI SysEx permission is required. Allow it in Chrome’s site settings and retry.",
-        );
+      const access = await navigator.requestMIDIAccess({ sysex: true }).catch((reason: unknown) => {
+        throw midiAccessError(reason);
       });
       attempt.signal.throwIfAborted();
       const inputs = [...access.inputs.values()].filter(

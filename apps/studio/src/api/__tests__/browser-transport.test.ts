@@ -21,10 +21,11 @@ function browser() {
   const terminate = vi.fn();
   let worker: { onmessage?: (message: { data: WorkerMessage }) => void } | undefined;
   let held = false;
+  const requestMIDIAccess = vi.fn(async () => access);
 
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("navigator", {
-    requestMIDIAccess: vi.fn(async () => access),
+    requestMIDIAccess,
     locks: {
       request: async (name: string, _options: object, job: (lock: object | null) => Promise<void>) => {
         if (held) return job(null);
@@ -56,6 +57,7 @@ function browser() {
     output,
     workerMessage,
     terminate,
+    requestMIDIAccess,
     held: () => held,
     reply: (data: WorkerMessage) => worker?.onmessage?.({ data }),
   };
@@ -150,5 +152,39 @@ describe("BrowserTransport", () => {
     await transport.connect();
     expect(transport.isConnected()).toBe(true);
     await transport.close();
+  });
+
+  it("shows the permission message only when MIDI access rejects with NotAllowedError", async () => {
+    const { requestMIDIAccess } = browser();
+    const transport = new BrowserTransport(vi.fn());
+    requestMIDIAccess.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+
+    await expect(transport.connect()).rejects.toMatchObject({
+      name: "CommandError",
+      message: "MIDI SysEx permission is required. Allow it in Chrome’s site settings and retry.",
+    });
+  });
+
+  it("shows the platform error when MIDI access fails for another reason", async () => {
+    const { requestMIDIAccess } = browser();
+    const transport = new BrowserTransport(vi.fn());
+
+    requestMIDIAccess.mockRejectedValueOnce(new DOMException("no MIDI support", "NotSupportedError"));
+    await expect(transport.connect()).rejects.toMatchObject({
+      name: "CommandError",
+      message: "NotSupportedError: no MIDI support",
+    });
+
+    requestMIDIAccess.mockRejectedValueOnce(new DOMException("blocked by policy", "SecurityError"));
+    await expect(transport.connect()).rejects.toMatchObject({
+      name: "CommandError",
+      message: "SecurityError: blocked by policy",
+    });
+
+    requestMIDIAccess.mockRejectedValueOnce("CoreMIDI: client creation failed");
+    await expect(transport.connect()).rejects.toMatchObject({
+      name: "CommandError",
+      message: "CoreMIDI: client creation failed",
+    });
   });
 });

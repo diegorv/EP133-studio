@@ -1193,4 +1193,30 @@ describe("BrowserStudioTransport", () => {
     ]);
     expect(writing[0]).not.toHaveProperty("done");
   });
+
+  it("shows the permission message only when Web MIDI access rejects with NotAllowedError", async () => {
+    const requestMIDIAccess = vi.fn();
+    vi.stubGlobal("navigator", { requestMIDIAccess });
+    cleanups.push(() => vi.unstubAllGlobals());
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+    });
+
+    requestMIDIAccess.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+    await expect(
+      transport.command("connect", { port: "IAC Driver Bus 1", channel: 1 }),
+    ).rejects.toMatchObject({
+      name: "CommandError",
+      message: "MIDI SysEx permission is required. Allow it in Chrome’s site settings and retry.",
+    });
+
+    requestMIDIAccess.mockRejectedValueOnce(new DOMException("no MIDI support", "NotSupportedError"));
+    await expect(
+      transport.command("connect", { port: "IAC Driver Bus 1", channel: 1 }),
+    ).rejects.toMatchObject({
+      name: "CommandError",
+      message: "NotSupportedError: no MIDI support",
+    });
+  });
 });

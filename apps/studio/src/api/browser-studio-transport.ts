@@ -1,6 +1,6 @@
 import { GROUPS, type GroupId, noteName } from "@ep133/core/device";
 import { downloadBlob } from "@/components/ui/download";
-import { BrowserTransport, type BrowserTransportOptions } from "./browser-transport";
+import { BrowserTransport, type BrowserTransportOptions, midiAccessError } from "./browser-transport";
 import { debugLog, debugLogEnabled, summarize } from "./debug-log";
 import type { DevicePad, JobResult, Sound } from "./ep133/messages";
 import {
@@ -842,8 +842,8 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
       throw new CommandError("Web MIDI is unavailable in this browser; using Browser simulator.");
     }
 
-    midiAccess = await navigator.requestMIDIAccess({ sysex: true }).catch(() => {
-      throw new CommandError("Allow MIDI permission in your browser to connect hardware.");
+    midiAccess = await navigator.requestMIDIAccess({ sysex: true }).catch((reason: unknown) => {
+      throw midiAccessError(reason);
     });
 
     const outputs = [...midiAccess.outputs.values()].filter((p) => p.state === "connected");
