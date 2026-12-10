@@ -129,27 +129,31 @@ Not in this ticket, because each one is a decision another ticket owns. Leave th
 
 ## Acceptance criteria
 
-- [ ] The commit's `git show --stat` lists only `apps/desktop/PLAN.md` (plus this ticket file, if its status is updated)
-- [ ] D2: items 1–2 applied
-- [ ] D3, R1 and R7: items 3, 4, 25 and 41 applied
-- [ ] D4 and 5a: item 5 applied
-- [ ] D5, Phase 1 acceptance and 5d: items 6–8 applied
-- [ ] D6, 5c and R10: items 9–15 applied
-- [ ] D7: items 16–18 applied, and "refreshed periodically" is still there
-- [ ] D8, Phase 2 and Phase 4: item 19 applied. `grep -n "port diff" apps/desktop/PLAN.md` finds no Rust-side port diff
-- [ ] D9: item 20 applied, naming both options without choosing
-- [ ] Phase 0: items 21–24 applied
-- [ ] Phase 1 and Phase 2: items 26–33 applied
-- [ ] Phase 3: `grep -n "build-wasm.mjs" apps/desktop/PLAN.md` shows only `apps/studio/scripts/build-wasm.mjs` (item 34)
-- [ ] Phase 4 and R4: items 35–37 applied
-- [ ] 5b: item 38 applied
-- [ ] Phase 7: items 39–40 applied, and the p99 criterion is unchanged
-- [ ] R8: `grep -n "5–14" apps/desktop/PLAN.md` finds nothing (item 42)
-- [ ] H3: item 43 applied
-- [ ] Out of scope: `grep -n "tracked separately" apps/desktop/PLAN.md` finds nothing, and `grep -n "59-studio-readpad-selected-pad.md" apps/desktop/PLAN.md` finds the link (item 44)
-- [ ] Each linked source in this ticket appears in the plan, and every claim marked "(unverified)" here is marked the same way there
-- [ ] No decision or phase order changed: "Phases run in order" and the items under "Not in this ticket" read as before
+- [x] The commit's `git show --stat` lists only `apps/desktop/PLAN.md` (plus this ticket file, if its status is updated)
+- [x] D2: items 1–2 applied
+- [x] D3, R1 and R7: items 3, 4, 25 and 41 applied
+- [x] D4 and 5a: item 5 applied
+- [x] D5, Phase 1 acceptance and 5d: items 6–8 applied
+- [x] D6, 5c and R10: items 9–15 applied
+- [x] D7: items 16–18 applied, and "refreshed periodically" is still there
+- [x] D8, Phase 2 and Phase 4: item 19 applied. `grep -n "port diff" apps/desktop/PLAN.md` finds no Rust-side port diff
+- [x] D9: item 20 applied, naming both options without choosing
+- [x] Phase 0: items 21–24 applied
+- [x] Phase 1 and Phase 2: items 26–33 applied
+- [x] Phase 3: `grep -n "build-wasm.mjs" apps/desktop/PLAN.md` shows only `apps/studio/scripts/build-wasm.mjs` (item 34)
+- [x] Phase 4 and R4: items 35–37 applied
+- [x] 5b: item 38 applied
+- [x] Phase 7: items 39–40 applied, and the p99 criterion is unchanged
+- [x] R8: `grep -n "5–14" apps/desktop/PLAN.md` finds nothing (item 42)
+- [x] H3: item 43 applied
+- [x] Out of scope: `grep -n "tracked separately" apps/desktop/PLAN.md` finds nothing, and `grep -n "59-studio-readpad-selected-pad.md" apps/desktop/PLAN.md` finds the link (item 44)
+- [x] Each linked source in this ticket appears in the plan, and every claim marked "(unverified)" here is marked the same way there
+- [x] No decision or phase order changed: "Phases run in order" and the items under "Not in this ticket" read as before
 
 ## Open questions
 
 - Plan order: may PLAN.md say that the tickets' Blocked-by graph sets the order, and that phases only group scope and acceptance? The tickets already depart from "Phases run in order": 5a–5d (05–09) are in waves 1 and 2, and CI (02) and the H3 instrumentation (10) are in wave 1. If yes, add that sentence under "## Phases". Also reword Phase 3's acceptance, because 02 merges the workflow in wave 1 and the broken-test check (42) runs later. If there is no answer, leave both as they are.
+
+## Comments
+
+All 44 items were placed in the sections the ticket names. The listed grep checks pass, every ticket URL appears in the plan, and items 4, 25 and 43 keep their unverified marking. The "Not in this ticket" decisions and "Phases run in order" are unchanged.

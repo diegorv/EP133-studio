@@ -48,8 +48,10 @@ Reasons:
   - on writes, `UploadDelay::Page` in `crates/koii-device/src/protocol/upload.rs`.
 
   Chrome reads at ~32 KB/s, which works out to about 10 ms per page: about 4 ms on the device plus
-  the 6 ms pause. The POC's 27.5 KB/s is about 11.6 ms per page. So the real overhead is 1–1.6 ms per
-  page, and Chrome's rate is the ceiling for every option.
+  the 6 ms pause. The POC's 27.5 KB/s is about 11.6 ms per page. Both figures are estimates: the
+  4 ms is inferred in POC_REPORT.md rather than measured, and the 10 ms assumes Chrome has no
+  overhead of its own. So the real overhead is roughly 1–1.6 ms per page, and Chrome's rate is the
+  ceiling for every option.
 - **B would mean maintaining two copies of the device logic.** `DeviceFiles` shares the byte-level
   state machines with the WASM build.
   - It covers the directory with names, reading, uploading, deleting and auditioning a sample.
@@ -62,10 +64,13 @@ Reasons:
   About 14 jobs would have to be rewritten in Rust or brought in line with the Worker's. B is in
   effect the local backend that upstream retired in `4ea923f`.
 - **C costs as much as B.** `HardwareDeviceTransport` already carries both notes and jobs.
-- **Sending raw bytes over the channel gains almost nothing.** Tauri 2.13 still delivers raw channel
-  payloads under 1024 bytes through `eval` (`MAX_RAW_DIRECT_EXECUTE_THRESHOLD` in
+- **Sending raw bytes over the channel gains almost nothing.** The POC's input channel is
+  `Channel<Vec<u8>>` (`midi_open_input` in `main.rs`). `Vec<u8>` is `Serialize`, so it goes over the
+  channel as a JSON array, and the threshold that applies is `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`
+  (8192), measured on the serialized string, not the raw 1024 one
+  (`MAX_RAW_DIRECT_EXECUTE_THRESHOLD` in
   [`ipc/channel.rs`](https://docs.rs/tauri/2.13.0/src/tauri/ipc/channel.rs.html)). EP-133 frames are
-  a few hundred bytes.
+  a few hundred bytes, so they still take the `eval` path.
 - The 1.6 ms is measured before anything is changed (phase 6).
 
 If B is ever needed, the seam already exists:
@@ -93,13 +98,22 @@ If B is ever needed, the seam already exists:
   The two candidate fallbacks:
   - **`tauri-plugin-localhost`.** The Studio is unchanged. The cost: a loopback port that other local
     processes can reach, and Tauri's configured headers do not apply to it.
+    - The page is served from an `http://localhost:<port>` origin, so IPC from it probably needs a
+      capability with `remote.urls` (unverified). The
+      [config reference](https://v2.tauri.app/reference/config/) documents `CapabilityRemote`.
+    - The port becomes part of the storage origin, so changing it later loses the OPFS checkpoints
+      and localStorage. That is the R7 failure.
   - **Polyfill the missing APIs.** Turn the Studio's guard into a pure feature check
     (`requestMIDIAccess` and `navigator.locks` exist), which keeps it free of any knowledge of Tauri.
     Then supply `navigator.locks` from the desktop app.
     - No port is opened.
     - It only works if WebKit does not also withhold `randomUUID`, OPFS and AudioWorklet. Phase 0
       checks each of them.
-    - If they are withheld too, this fallback is out.
+    - If they are withheld too, this fallback is out. It can only patch page scope anyway:
+      `crypto.randomUUID` (the `capture-backup` job in `worker.ts`) and OPFS
+      `getDirectory`/`createWritable` (`capture-backup.ts`, imported by the Worker) run inside the
+      Worker, which initialization scripts do not reach. If either is withheld there, only the
+      localhost option or a Studio change is left.
 - **No CSP for now.** `app.security.csp` stays `null` (the default). The app loads only its own
   bundle. If one is added later, it needs:
   - `'wasm-unsafe-eval'` for the WASM;
@@ -128,25 +142,37 @@ Reasons:
 - The current polyfill is one IIFE that patches `navigator`, starts timers and reads
   `window.__TAURI__` as it loads. It cannot be unit-tested.
 - `browser-transport.ts` turns any `requestMIDIAccess` failure into "Allow it in Chrome's site
-  settings". In the desktop app that failure is a bridge error, so the message misleads.
+  settings", and `browser-studio-transport.ts` turns a failed `requestMIDIAccess({ sysex: true })`
+  on the connect path into "Allow MIDI permission in your browser to connect hardware." In the
+  desktop app that failure is a bridge error, so both messages mislead.
 - `components/ui/toast.tsx` maps error text to toast keys by substring, so any rewording needs a test.
 
 ### D5. Device safety
 
 - **`tauri-plugin-single-instance`**, registered before every other plugin
   ([docs](https://v2.tauri.app/plugin/single-instance/)).
-  - On macOS it binds `/tmp/<identifier>_si.sock`
+  - On macOS it binds `/tmp/<identifier>_si.sock`, with `.` and `-` in the identifier replaced by
+    `_`. For the planned identifier that is `/tmp/io_github_diegorv_ep133_studio_si.sock`
     ([source](https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/single-instance/src/platform_impl/macos.rs)).
   - It stops a second copy started with `open -n`, a directly run binary, or a dev build next to a
     release build. That last case relies on both builds using the same identifier.
+  - LaunchServices already deduplicates a relaunch from Finder or the Dock, so the check has to use
+    `open -n` or run the binary directly.
 - **A generic Studio warning when unexpected frames arrive.** The Worker already traces "ignored
-  frame from the EP-133" when a frame arrives and no job is waiting (`worker.ts`, `scope.onmessage`).
+  frame from the EP-133" whenever its `receive` is unset (`worker.ts`, `scope.onmessage`). That
+  covers the gaps between exchanges inside a running job, not only when no job is waiting.
   - CoreMIDI sends the device's replies to every client. So when another program talks to the
     EP-133, those replies show up here.
   - The Studio turns repeated unexpected frames into a visible warning: "another program may be
     using the EP-133".
   - A late reply after a timeout produces the same trace, so the warning needs a threshold, and the
     wording must not claim certainty.
+  - During an open exchange, two kinds of frame are dropped without any trace:
+    - one that does not match the pending request (`match_response` in
+      `crates/koii-device/src/protocol.rs` returns `Ok(None)`, and `FileProtocol::receive` in
+      `crates/koii-wasm/src/device.rs` passes it on);
+    - a matching reply that arrives in the 2.5 s grace window after the deadline
+      (`PendingRequest::receive` returns `None` while `grace` is set).
 - **A hardware spike (H2)** reproduces the desktop app and Chrome on the device together, before the
   warning is finalised.
 
@@ -159,14 +185,26 @@ same ports.
 
 | Item | Decision |
 |---|---|
-| "Save as" | **Studio (generic):** `components/ui/download.ts` uses the standard `showSaveFilePicker` when it exists, and falls back to `<a download>` otherwise. Chrome gains a real "Save as". **Picker first:** it is opened at the click, before the device job runs, because Chrome only allows it during transient user activation ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)). A backup capture takes minutes, and every download waits for a device read first. So the user picks the destination, then the job runs, then the file is written. Cancelling the picker cancels the job before it touches the device. **Desktop:** the polyfill supplies `showSaveFilePicker` with `dialog.save()` and `fs.writeFile()`. **Backups:** marked saved only after the write succeeds. |
+| "Save as" | **Studio (generic):** `components/ui/download.ts` uses the standard `showSaveFilePicker` when it exists, and falls back to `<a download>` otherwise. Chrome gains a real "Save as". **Picker first:** it is opened at the click, before the device job runs, because Chrome only allows it during transient user activation ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)). A backup capture takes minutes, and the sample downloads and a backup wait for a device read first. So the user picks the destination, then the job runs, then the file is written. Cancelling the picker cancels the job before it touches the device. **Desktop:** the polyfill supplies `showSaveFilePicker` with `dialog.save()` and `fs.writeFile()`. **Backups:** marked saved only after the write succeeds. |
 | Port changes | CoreMIDI notifications through the `coremidi` crate replace the one-second poll. |
 | Drag and drop | Turn off Tauri's native drag-and-drop handler. The window is built in Rust (`main.rs`, `WebviewWindowBuilder`), and `app.windows` in the config is empty. So this is `.disable_drag_drop_handler()` on the builder; a `dragDropEnabled` config key would be ignored. The page then receives real `File` objects, which `SampleLibrary.tsx` already reads. |
 
 Reasons:
 
-- **Saving.** Every save in the Studio goes through `download.ts`. There are five call sites:
-  patterns, songs, aliases, sample WAVs or zips, and the backup zip.
+- **Saving.** Every save in the Studio goes through `download.ts`. Its two helpers, `downloadAsset`
+  and `downloadBlob`, have seven calls in five modules.
+  - The call sites: `PatternEditor.tsx` (MIDI and MusicXML), `SongExportPanel.tsx` (MIDI and
+    MusicXML), `SamplesBackupAliasesPanel.tsx` (one sample WAV, through
+    `downloadAsset(fetchSampleWav(...))`), `sample-library-audio.ts` (one WAV, or a zip of several
+    samples, through `downloadBlob`), and `browser-studio-transport.ts` (the backup zip, through
+    `downloadBlob`).
+  - Nothing exports aliases, whatever the panel's name says.
+  - Pattern and song exports call `exportScore`, which runs in WASM only, so they do not wait for a
+    device read. Only the sample WAV, the multi-sample zip and the backup do.
+  - `showSaveFilePicker` creates or empties the chosen file before it resolves
+    ([WICG File System Access](https://wicg.github.io/file-system-access/)). So a backup that fails
+    or is cancelled after the pick leaves a 0-byte file, or destroys the older backup the user chose
+    to overwrite.
   - Today `browser-studio-transport.ts` calls `protectSavedBackup` right after the click. Once a dialog
     can be cancelled, that marks a backup as saved when it was not.
   - `on_download` was rejected. Its handler is synchronous, so a dialog inside it risks blocking the
@@ -174,11 +212,19 @@ Reasons:
   - The dialog plugin's `save` command adds the chosen path to the fs scope
     ([`commands.rs`](https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/dialog/src/commands.rs)).
     So the only permissions needed are `dialog:allow-save` and `fs:allow-write-file`.
-- **Port changes.** The poll creates two new CoreMIDI clients every second (`main.rs`, `midi_ports`).
+- **Port changes.** `midi_ports` leaks clients: it calls `MidiInput::new` and `MidiOutput::new` on
+  every call, and `coremidi` 0.9.2 (the version in `src-tauri/Cargo.lock`) has no active `Drop` for
+  `Client`; the dispose call is commented out
+  ([`client.rs`](https://docs.rs/crate/coremidi/0.9.2/source/src/client.rs)). So the two clients each
+  poll makes are never disposed.
   - [`coremidi`](https://github.com/chris-zen/coremidi) `Client::new_with_notifications` delivers
-    `SetupChanged`, `ObjectAdded` and `ObjectRemoved`.
+    `SetupChanged`, `ObjectAdded` and `ObjectRemoved`, through `MIDIClientCreateWithBlock`. Apple
+    documents that this block is called on an arbitrary thread
+    ([MIDIClientCreateWithBlock](https://developer.apple.com/documentation/coremidi/midiclientcreatewithblock(_:_:_:))),
+    so the callback must only signal the debounce.
   - The client must be created on a thread with a running run loop. In Tauri that is the main thread,
-    during `setup`. It must also be created before `midir` creates its own client
+    during `setup`. A dedicated thread that runs a run loop and is started before the Tauri builder
+    also meets the requirement. It must also be created before `midir` creates its own client
     ([midir#78](https://github.com/Boddlnagg/midir/issues/78)).
   - One plug event fires several notifications, so they are debounced and the port list is
     re-enumerated.
@@ -203,17 +249,32 @@ Reasons:
 - **A correctness fix that is not deferred:**
   - Today the polyfill maps timestamps with `performance.timeOrigin + ts`, and Rust uses
     `SystemTime`.
-  - A wall-clock adjustment (for example NTP) or the Mac sleeping can therefore skew note timing in a
-    long session.
+  - A wall-clock adjustment (for example NTP) only skews note timing in a long session. The Mac
+    sleeping makes notes collapse: the polyfill's `pump` sends `atMs = performance.timeOrigin +
+    timestamp`, and `midi_send` compares it with `epoch_ms()` (`SystemTime`). After a sleep,
+    `performance.now()` has not advanced but the wall clock has, so every scheduled note is already
+    past due in Rust and is sent at once on the immediate path.
   - Phase 2 replaces this with an offset between two monotonic clocks. The offset is estimated at
     start-up from the round trip with the smallest delay, and refreshed periodically.
+  - The two monotonic clocks count the same ticks. WebKit's `performance.now()` is
+    `MonotonicTime::now()` minus the time origin, and on Darwin that is `mach_absolute_time`
+    ([`Performance.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/Performance.cpp),
+    [`CurrentTime.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/CurrentTime.cpp)).
+    Rust's `Instant` on Darwin uses `CLOCK_UPTIME_RAW`
+    ([`Instant`](https://doc.rust-lang.org/std/time/struct.Instant.html)), which `man clock_gettime`
+    defines as identical to `mach_absolute_time`. Neither clock advances during sleep, so the offset
+    between them is constant.
+  - WKWebView coarsens `performance.now()` to 1 ms (`Performance::timeResolution`, which returns 1 ms
+    unless the page is cross-origin isolated). The Studio sets no COOP or COEP headers, so it is not
+    isolated. A round-trip offset estimate is therefore accurate to about 1 ms at best, and each
+    refresh can move the offset, and with it note timing, by up to about 1 ms.
 
 ### D8. Testing
 
 | Layer | How |
 |---|---|
-| Polyfill | Vitest in `apps/desktop`, with `apps/desktop` added to `pnpm-workspace.yaml`. A fake `invoke`, a fake channel and fake timers. The template is `apps/studio/src/api/__tests__/browser-transport.test.ts`. |
-| Rust bridge | Scheduler, clock mapping and port diff become pure modules with `cargo test`. `src-tauri` stays a standalone Cargo workspace, so upstream's `Cargo.lock` is untouched. |
+| Polyfill | Vitest in `apps/desktop`, with `apps/desktop` added to `pnpm-workspace.yaml`. A fake `invoke`, a fake channel and fake timers. The template is `apps/studio/src/api/__tests__/browser-transport.test.ts`. It owns the port diff and the `statechange` events, in the polyfill's `refresh()`. |
+| Rust bridge | Scheduler and clock mapping become pure modules with `cargo test`. `src-tauri` stays a standalone Cargo workspace, so upstream's `Cargo.lock` is untouched. |
 | Studio changes | Test-first in the existing `apps/studio` vitest setup. |
 | Hardware | `HARDWARE_CHECKLIST.md`, created in phase 1 and run by hand at the end of every phase that touches the bridge or the build. Each run is recorded in the file with its date and results. |
 | CI | One workflow on `macos-latest`, free because the fork is public. It runs on PRs and on pushes to the desktop branches. Steps: desktop and Studio vitest, `cargo test` for `src-tauri`, and an unsigned `tauri build`. |
@@ -238,6 +299,12 @@ These are in scope:
 - A real icon made with `tauri icon` from a 1024 px source.
 - `NSMicrophoneUsageDescription` in `Info.plist`, because `audio/live-strip.ts` calls
   `getUserMedia`.
+- The microphone under the hardened runtime. `MacConfig` defaults `hardened_runtime` to `true`
+  ([tauri-utils `config.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-utils/src/config.rs)),
+  and the bundler passes `--options runtime` for any identity, the ad-hoc `-` included
+  ([tauri-macos-sign `keychain.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-macos-sign/src/keychain.rs)).
+  So it needs the `com.apple.security.device.audio-input` entitlement, or the hardened runtime has to
+  be turned off. The choice is made with the phase 1 signing work.
 - README steps for copying the `.app` to `/Applications`.
 
 What that leaves out:
@@ -274,15 +341,23 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 **Scope:**
 
 1. Add `apps/desktop/package.json` with `@tauri-apps/cli`, and add `apps/desktop` to
-   `pnpm-workspace.yaml`. Set `bundle.active: true`, point `frontendDist` at `apps/studio/dist`, and
-   build the release `.app` with `pnpm tauri build`, with the `devtools` feature on.
+   `pnpm-workspace.yaml`. Set `bundle.active: true`, `bundle.targets: ["app"]` (the default `"all"`
+   also builds a DMG), point `frontendDist` at `apps/studio/dist`, and build the release `.app` with
+   `pnpm tauri build`, with the `devtools` feature on. Call `.disable_drag_drop_handler()` on the
+   window builder too, because probe item 2 tests a Finder drop with the handler off. Phase 1 keeps
+   both settings.
 2. Add a temporary probe, through an initialization script or a probe page that is not committed.
+   The probe needs its own output channel: under `tauri://` there is no `/__ep133-debug-log`
+   endpoint, because `ep133DebugLogPlugin` in `apps/studio/vite.config.ts` registers it in
+   `configureServer` only, and the Studio's debug log is off there too. So the POC polyfill's `log()`
+   lines are lost, and the probe writes its results through a temporary Rust command.
    It logs:
    - `location.origin`, `isSecureContext`, `typeof navigator.locks`, and the result of
      `navigator.locks.request`;
-   - the other secure-context APIs in D3: `crypto.randomUUID`, OPFS
-     (`navigator.storage.getDirectory()` then `createWritable`), `audioWorklet.addModule` from a blob
-     URL, and whether `navigator.mediaDevices` exists;
+   - the other secure-context APIs in D3: `crypto.randomUUID` and OPFS
+     (`navigator.storage.getDirectory()` then `createWritable`), each on the page and inside a
+     module Worker (the Worker scope is the one the polyfill cannot patch), plus
+     `audioWorklet.addModule` from a blob URL, and whether `navigator.mediaDevices` exists;
    - whether initialization scripts run inside Worker scopes (expected: no);
    - that a module Worker starts and can run a dynamic `import()`;
    - the `content-type` of `koii_wasm_bg.wasm`, and that `instantiateStreaming` succeeds;
@@ -300,6 +375,7 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - Every probe item has a recorded result.
 - The D3 fallback is chosen if `isSecureContext` or `navigator.locks` fails, and the spike is
   repeated with the fallback until every item passes.
+- The polyfill fallback is ruled out if any Worker-scope API is withheld.
 
 **Verification:** probe output pasted into a short `apps/desktop/SPIKE_PROD_BUILD.md`.
 
@@ -312,7 +388,9 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - Rename the crate and the product from "POC".
 - Pick the final bundle identifier and never change it. The webview's storage (localStorage, OPFS
   backup checkpoints) and the single-instance socket are keyed by it. Decided:
-  `io.github.diegorv.ep133-studio`.
+  `io.github.diegorv.ep133-studio`. An unbundled dev binary (`tauri dev`, `cargo run`) probably does
+  not share WebKit storage with the `.app`, so OPFS checkpoints made in dev will not show up in
+  release (unverified).
 - `beforeBuildCommand` builds the WASM and the Studio. `frontendDist` points at `apps/studio/dist`.
 - Bundle only the `.app` (`bundle.targets: ["app"]`).
 - The D3 fallback, if phase 0 needed one.
@@ -336,7 +414,7 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 **Acceptance:**
 
 - A release `.app` copied to `/Applications` starts without the dev server.
-- A second launch focuses the first window.
+- A second launch with `open -n` focuses the first window.
 - Hardware checklist: the POC's five criteria, the production build and drag-and-drop all pass, and
   the log file shows the evidence.
 - The port ids from one unplug and replug are recorded.
@@ -355,11 +433,14 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   - in `beforeDevCommand` and `beforeBuildCommand`;
   - in CI before `cargo test`.
 - `build.rs` fails with a clear message when the file is missing, because plain `cargo run` and
-  `cargo test` do not run the `before*` commands.
+  `cargo test` do not run the `before*` commands. The guard only improves the error message:
+  `include_str!` already fails the compile when the file is missing.
 - The IIFE bundles `@tauri-apps/api/core`, plus the dialog and fs plugin JS needed in phase 5. It
   then needs only `window.__TAURI_INTERNALS__`, so `withGlobalTauri` is set to `false`.
-- Check that Tauri's internal script runs before user initialization scripts. If it does not, keep
-  `withGlobalTauri: true` and use `window.__TAURI__`.
+- Tauri 2.13's `prepare_pending_webview` builds a new script list, pushes `__TAURI_INTERNALS__` and
+  the IPC scripts first, and then appends the user's initialization scripts
+  ([`manager/webview.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri/src/manager/webview.rs)).
+  Keep the runtime check: if it does not hold, set `withGlobalTauri: true` and use `window.__TAURI__`.
 
 **Scope, polyfill:**
 
@@ -369,24 +450,40 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   - `NotAllowedError` for a refused SysEx request, and for SysEx sent through an access that did not
     ask for it;
   - `InvalidStateError` for a disconnected port.
+  - The rest of the mapping, from the same spec:
+    - `open()` on a disconnected port does not reject; the port's `connection` goes to `"pending"`;
+    - `open()` on a port that is unavailable, because another program holds it, rejects with
+      `NotAllowedError`;
+    - a failure of the underlying system in `requestMIDIAccess` rejects with `InvalidStateError`.
 - `send()` on a port that is connected but closed opens it implicitly, as the spec says, instead of
   throwing.
 - Send failures on the Rust side are reported back. The port is marked disconnected, so the next
   `send()` throws synchronously. Today those failures are only `console.error`'d. The synchronous
   throw exists only for ports that the poll has already marked disconnected.
-- Honour `sysex: false`.
-- Reopen a port that comes back, matched the way phase 1's port-id evidence says.
+- Honour `sysex: false`. That needs per-access port objects over a shared native connection: the POC
+  shares one module-level `ports` map across every access, and the Studio first calls
+  `requestMIDIAccess({ sysex: false })` (`refreshMidiPorts` in `browser-studio-transport.ts`) and
+  then `{ sysex: true }` to connect, so a check on the shared port objects would break connect.
+- Reopen a port that comes back, matched the way phase 1's port-id evidence says. This is spec
+  conformance only: the Studio has no auto-reconnect. `browser-transport.ts` closes both ports on a
+  disconnect `statechange`, and a reconnect goes through a new `requestMIDIAccess` that matches ports
+  by name.
 - Fire `statechange` on the port as well as on the access.
 - Use the monotonic clock offset from D7.
 - Send log lines through `invoke` to the Rust log file, replacing the phase 1 stopgap.
 
 **Scope, Rust:**
 
-- Split the scheduler, the clock mapping and the port diff out of `main.rs` into modules with no
-  Tauri or `midir` dependency.
+- Split the scheduler and the clock mapping out of `main.rs` into modules with no Tauri or `midir`
+  dependency.
 - QoS `USER_INTERACTIVE` on the scheduler thread.
-- A lateness histogram in `midi_stats`.
-- An appender for the log file.
+- A lateness histogram in `midi_stats`. This is new work: `Lateness` keeps only `count`, `total_us`
+  and `max_us`, `midi_stats` resets it with `mem::take` on every call (which the polyfill makes every
+  5 s), `run_scheduler` takes `now` at the top of the loop before the send, and `midi_send` never
+  records sends that take the immediate path with a deadline already past. So no p50 or p99 exists
+  today. The histogram must also record those late immediate-path sends, and keep a per-session total
+  next to the 5 s window, or the p50, p99 and max that phase 2 asks for cannot be produced.
+- The log appender from phase 1, now fed by the factory instead of the stopgap, so it is built once.
 
 **Acceptance:**
 
@@ -395,11 +492,12 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   - `clear()` removing only that output's messages;
   - `statechange` diffs;
   - error mapping;
-  - `onmidimessage` opening the port implicitly.
+  - `onmidimessage` opening the port implicitly;
+  - the offset estimate picking the round trip with the lowest delay, because those samples exist
+    only on the page.
 - `cargo test` covers:
   - ordering by deadline and then by sequence number;
   - `clear` filtering;
-  - the offset estimate picking the round trip with the lowest delay;
   - the mapping using only monotonic clocks.
 - Hardware:
   - The POC's five criteria pass.
@@ -416,10 +514,11 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 **Scope:** `.github/workflows/desktop.yml` on `macos-latest`.
 
 - Copy `deploy-web.yml`'s toolchain steps: pnpm with cache, the `wasm32-unknown-unknown` target, and
-  `wasm-bindgen-cli` 0.2.130 cached under `target/koii-wasm-tools`, as `scripts/build-wasm.mjs`
-  expects.
-- Build the WASM and the Studio once. The `tauri build` step reuses them; skip `beforeBuildCommand`
-  there with `--config` or an environment flag.
+  `wasm-bindgen-cli` 0.2.130 cached under `target/koii-wasm-tools`, as
+  `apps/studio/scripts/build-wasm.mjs` expects.
+- Build the WASM and the Studio once with the Studio's `build` script, which already runs
+  `build:wasm`, `tsc -b` and `vite build`. The `tauri build` step reuses that output; skip
+  `beforeBuildCommand` there with `--config` or an environment flag.
 - `build:polyfill`.
 - Studio and desktop vitest.
 - `cargo test` for `apps/desktop/src-tauri`, using `swatinem/rust-cache`.
@@ -446,11 +545,15 @@ before the workflow is merged.
 **Acceptance:**
 
 - Unplug with the app open: the Studio shows the disconnect within 1 s, and `send()` throws.
-- Replug: the device reconnects without restarting the app. If the port ids change across a replug,
-  the reconnect still works.
-- No new CoreMIDI client is created while the device stays plugged in.
+- Replug: the device reconnects without restarting the app. This means the user runs Auto-connect
+  again from the connection menu (`ConnectionMenu.tsx`); the Studio does not reconnect by itself. If
+  the port ids change across a replug, the reconnect still works.
+- For listing ports only: no new CoreMIDI client is created while the device stays plugged in. Each
+  open creates one, because `midi_open_input` and `midi_open_output` call `MidiInput::new` or
+  `MidiOutput::new`, and midir's `connect` consumes it.
 
-**Verification:** a port-diff unit test, then a hardware checklist run with unplug and replug.
+**Verification:** a port-diff vitest test in `apps/desktop`, then a hardware checklist run with
+unplug and replug.
 
 **Size:** S–M.
 
@@ -460,18 +563,25 @@ Each item below is its own commit, test-first in `apps/studio`, and correct for 
 the desktop app.
 
 **5a. Error copy.** Use the permission message only for a `NotAllowedError`, and show the real error
-otherwise. Add tests for the toast substring mapping in `toast.tsx`.
+otherwise. That covers both blanket messages, in `browser-transport.ts` and in the connect path of
+`browser-studio-transport.ts`. Add tests for the toast substring mapping in `toast.tsx`.
 
 **5b. Debug sink.**
 - `api/debug-log.ts` decides at runtime: dev mode, or a host sink present. The desktop bootstrap
   supplies the sink.
 - The page tells the Worker at start-up whether logging is on. The Worker keeps sending its lines to
   the page, which forwards them to the sink.
+- There is no page-to-Worker start-up message today: `PageMessage` in
+  `apps/studio/src/api/ep133/messages.ts` is `run`, `frame` or `cancel`, so this needs a new variant.
+  The Vite debug route refuses requests without `Sec-Fetch-Site: same-origin`, and it exists only in
+  the dev server.
 
 **5c. "Save as".**
 - `download.ts` uses `showSaveFilePicker` when it exists, and `<a download>` otherwise.
 - The picker opens at the click, before the device job, and the bytes are written once the job
   finishes (D6).
+- `downloadAsset` takes a `Promise<BinaryAsset>`, so the device job has already started when the
+  helper runs. Picker-first needs the helper to take a function that starts the job instead.
 - Cancelling the picker cancels the job.
 - The backup flow calls `protectSavedBackup` only after the write succeeds.
 - If the write fails, the backup stays unprotected and the Studio says so.
@@ -485,6 +595,8 @@ otherwise. Add tests for the toast substring mapping in `toast.tsx`.
 - Run spike **H2** first, with the 5b log turned on.
 - Then the Worker counts unexpected frames whether or not logging is on. Today they are only
   traced, and only when the debug log is enabled.
+- A counter in `scope.onmessage` does not see the frames dropped during an open exchange or in the
+  grace window (D5).
 - The Worker reports them to the page using a threshold chosen from H2's data, and the Studio shows
   a non-blocking warning.
 
@@ -521,9 +633,14 @@ otherwise. Add tests for the toast substring mapping in `toast.tsx`.
 sounds different.
 
 **Scope:** port `Control::wait_until` from the retired `player.rs`: wait until `deadline − 2 ms`,
-release the lock, then spin until the deadline.
+release the lock, then spin until the deadline. This is not a straight copy: the POC queue is one
+heap that `midi_send`, the `clear` path and `midi_close_output` change under the same mutex. After
+releasing the lock to spin, the scheduler must re-lock, peek again, and pop only if the head is still
+due.
 
-**Acceptance:** p99 lateness under 1 ms, with no audible change in the A/B.
+**Acceptance:** p99 lateness under 1 ms, with no audible change in the A/B. After a spin to the
+deadline, lateness measured at the send call is near zero by construction, so the A/B against Chrome
+is the real check.
 
 **Size:** XS.
 
@@ -531,16 +648,16 @@ release the lock, then spin until the deadline.
 
 | # | Risk | Impact | Retired by |
 |---|---|---|---|
-| R1 | `tauri://localhost` is not a secure context, so `navigator.locks` is missing and the Studio refuses to connect. | Blocks the production build. | Phase 0. Then the D3 fallback. |
+| R1 | `tauri://localhost` is not a secure context, so `navigator.locks` is missing and the Studio refuses to connect. | Blocks the production build. | Phase 0. Then the D3 fallback, which retires this only if the Worker-scope APIs pass too. |
 | R2 | Module Workers or WASM fail under `tauri://`, for example a missing asset that falls back to `index.html`. | Blocks the production build. | Phase 0. |
 | R3 | `coremidi` notifications do not arrive, or clash with `midir`'s own CoreMIDI client in the same process. | Hot-plug falls back to an improved poll. | A first step in phase 4: notifications only, logged, before the poll is removed. |
-| R4 | The EP-133's CoreMIDI unique id changes across unplug and replug. | Reconnect logic has to match ports by name. | The phase 1 port-id log, confirmed by H1. |
+| R4 | The EP-133's CoreMIDI unique id changes across unplug and replug. | The Studio matches ports by name on every connect (`EP133` name test in `browser-transport.ts`, `portArg` match in `browser-studio-transport.ts`), so ids that change only affect the polyfill's automatic reopen and port objects held from before the replug. | The phase 1 port-id log, confirmed by H1. |
 | R5 | Another client can wedge the device without sending frames we can see. | The warning cannot be trusted, so it shrinks to documentation. | H2. |
 | R6 | Upstream rebases change the Studio APIs the polyfill relies on, or the strings the toasts match. | The desktop app breaks silently. | Phase 2 tests, phase 3 CI, phase 5a toast tests. |
-| R7 | Changing the bundle identifier moves the webview's storage, and with it the OPFS backup checkpoints. | Data loss. | Fix the identifier in phase 1 and never change it. |
-| R8 | WKWebView coalesces the Worker's `setTimeout(6)`, so the gap is in the browser engine and cannot be fixed from `apps/desktop`. | The 5–14% gap stays. | H3. The gap is accepted in that case. |
+| R7 | Changing the bundle identifier moves the webview's storage, and with it the OPFS backup checkpoints. | Data loss. An unbundled dev binary probably does not share that storage with the `.app` either (unverified). | Fix the identifier in phase 1 and never change it. |
+| R8 | WKWebView coalesces the Worker's `setTimeout(6)`, so the gap is in the browser engine and cannot be fixed from `apps/desktop`. | The 8–14% gap stays (−14% read, −10% read-back, −8% upload). H3 reads one sample, so it does not cover the upload path. | H3. The gap is accepted in that case. |
 | R9 | Upstream declines the generic Studio changes. | The fork carries them as patches. | Small, separate, tested commits (phase 5). The desktop app only loses "Save as" without 5c. |
-| R10 | Picking the destination before a minutes-long backup feels wrong in use. | A UX regression in Chrome. | Phase 5 hardware run. If it does, keep the picker only for short downloads and let backups fall back to `<a download>`. |
+| R10 | Picking the destination before a minutes-long backup feels wrong in use. | A UX regression in Chrome. The `<a download>` fallback would also bring back the false "backup complete": `protectSavedBackup` runs right after `downloadBlob` today, before anything is known to be written. | Phase 5 hardware run. If it does, keep the picker only for short downloads and let backups fall back to `<a download>`. |
 
 ### Hardware spikes
 
@@ -573,8 +690,13 @@ release the lock, then spin until the deadline.
 8. the `midir` send.
 
 Commands without `async` run on the main thread, which they share with WKWebView and the CoreMIDI
-notifications ([Calling Rust](https://v2.tauri.app/develop/calling-rust/)). If the gap is between
-steps 6 and 7, try `#[tauri::command(async)]` on `midi_send`.
+notifications ([Calling Rust](https://v2.tauri.app/develop/calling-rust/)). For a synchronous
+command, step 6 (arrival of `midi_send`) and step 7 (command start) are the same main-thread moment,
+because Tauri dispatches the command in the URL-scheme callback (`ipc/protocol.rs`), which is
+(unverified) unless you cite the 2.13.0 source. `#[tauri::command(async)]` moves the execution after
+that hop, not the hop itself. Steps 3–5 are taken from `performance.now()`, which is coarsened to
+1 ms, so they need averaging over many pages. The Worker taps (steps 4 and 5) need a throwaway
+Studio patch outside `apps/desktop`, run against the dev server.
 
 Compare with the same read in Chrome, measured again rather than taken from the reference figures.
 
@@ -590,7 +712,8 @@ Compare with the same read in Chrome, measured again rather than taken from the 
 - Opening an upstream PR. After phase 5, an issue upstream may propose the generic Studio changes
   and the "local runtime shell" (§2.2), with POC_REPORT.md as evidence. That is a separate decision.
 - The `pads-store.ts` `readPad` bug found during the POC. It is a Studio bug unrelated to the
-  desktop app, and is tracked separately.
+  desktop app; [ticket 59](../../.scratch/desktop-app/issues/59-studio-readpad-selected-pad.md)
+  tracks it.
 - The browser-tab audio features (`getDisplayMedia` in `audio/live-strip.ts`). They will not work in
   WKWebView, and that is accepted.
 
@@ -610,6 +733,9 @@ Compare with the same read in Chrome, measured again rather than taken from the 
   - [`mime_type.rs`](https://github.com/tauri-apps/tauri/blob/dev/crates/tauri-utils/src/mime_type.rs)
   - [`ipc/channel.rs` 2.13.0](https://docs.rs/tauri/2.13.0/src/tauri/ipc/channel.rs.html)
   - [`WebviewWindowBuilder::on_download`](https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewWindowBuilder.html)
+  - [`manager/webview.rs` 2.13.0](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri/src/manager/webview.rs)
+  - [tauri-utils `config.rs` 2.13.0](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-utils/src/config.rs)
+  - [tauri-macos-sign `keychain.rs` 2.13.0](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-macos-sign/src/keychain.rs)
   - [dialog `commands.rs`](https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/dialog/src/commands.rs)
   - [single-instance macOS](https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/single-instance/src/platform_impl/macos.rs)
 - wry:
@@ -620,6 +746,8 @@ Compare with the same read in Chrome, measured again rather than taken from the 
   - [midir#201](https://github.com/Boddlnagg/midir/issues/201)
   - [midir#78](https://github.com/Boddlnagg/midir/issues/78)
   - [coremidi notifications example](https://github.com/chris-zen/coremidi/blob/master/examples/notifications.rs)
+  - [coremidi 0.9.2 `client.rs`](https://docs.rs/crate/coremidi/0.9.2/source/src/client.rs)
+  - [Apple MIDIClientCreateWithBlock](https://developer.apple.com/documentation/coremidi/midiclientcreatewithblock(_:_:_:))
 - Secure-context reports:
   - [monochrome-music/desktop-app#14](https://github.com/monochrome-music/desktop-app/issues/14)
   - [pdfcraft#201](https://github.com/PDFCraftTool/pdfcraft/issues/201)
@@ -628,6 +756,11 @@ Compare with the same read in Chrome, measured again rather than taken from the 
 - Web standards:
   - [Web MIDI spec](https://webaudio.github.io/web-midi-api/)
   - [`showSaveFilePicker` on MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)
+  - [WICG File System Access](https://wicg.github.io/file-system-access/)
+- Clocks:
+  - [WebKit `Performance.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/Performance.cpp)
+  - [WebKit `CurrentTime.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/CurrentTime.cpp)
+  - [Rust `Instant`](https://doc.rust-lang.org/std/time/struct.Instant.html)
 - [Tauri: Calling Rust from the frontend](https://v2.tauri.app/develop/calling-rust/), for which
   thread a command runs on.
 - Distribution:
