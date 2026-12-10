@@ -13,32 +13,34 @@ shows; the probe itself is not on this branch.
   `apps/studio/probe.html`, built as a second Vite input; and `apps/desktop/src-tauri/probe-init.js`
   as a second initialization script, which runs the real-Studio checks in the `main` window.
 
-Commands, from the repo root:
+Prerequisite: wasm-bindgen 0.2.130, either installed where `apps/studio/scripts/build-wasm.mjs` looks
+for it (`cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli`,
+from the repo root) or pointed at an existing 0.2.130 through `KOII_WASM_BINDGEN`. See
+[the README](README.md#prerequisites).
+
+Commands, from the repo root, on a checkout of `spike/prod-build-probe`:
 
 ```sh
 pnpm install --frozen-lockfile
-export KOII_WASM_BINDGEN=/Users/diegorv/Dev/hobbies/geek-music/teenage-ep-133-mcp/references/loosand-ep133-studio/target/koii-wasm-tools/bin/wasm-bindgen
-export CARGO_TARGET_DIR=/Users/diegorv/Dev/hobbies/geek-music/teenage-ep-133-mcp/references/loosand-ep133-studio/target/shared-desktop
-```
-
-Then from `apps/desktop`:
-
-```sh
+cd apps/desktop
 pnpm tauri build
 ```
 
-Without `CARGO_TARGET_DIR` the bundle lands at
-`apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app`. This run used the shared
-target directory, so its bundle is at
-`$CARGO_TARGET_DIR/release/bundle/macos/EP-133 Studio.app`.
+The bundle lands at `src-tauri/target/release/bundle/macos/EP-133 Studio.app`, relative to
+`apps/desktop`.
 
-Run:
+Run, from `apps/desktop`:
 
 ```sh
 rm -f /tmp/ep133-prod-probe.ndjson
-open -n "$CARGO_TARGET_DIR/release/bundle/macos/EP-133 Studio.app"
+open -n "src-tauri/target/release/bundle/macos/EP-133 Studio.app"
 # wait 20 s, then quit this instance
 ```
+
+This run set `KOII_WASM_BINDGEN` to a wasm-bindgen 0.2.130 under the main checkout's
+`target/koii-wasm-tools/bin` and `CARGO_TARGET_DIR` to a shared directory, `target/shared-desktop`
+under the main checkout, so its bundle was at
+`$CARGO_TARGET_DIR/release/bundle/macos/EP-133 Studio.app`.
 
 Results file: `/tmp/ep133-prod-probe.ndjson`, kept as `/tmp/ep133-prod-probe.final.ndjson`. One JSON
 object per line with `page` (`probe` or `studio`), `scope` (`page` or `worker`), `item`, and `value`
@@ -98,10 +100,28 @@ built `koii_wasm_bg.wasm` returns `application/wasm` and compiles with
 `WebAssembly.compileStreaming`.
 
 `navigator.mediaDevices` is `undefined` in this webview although the context is secure. That is a
-finding outside the D3 trigger set: the Studio creates its microphone input through
-`getUserMedia` (`audio/ep133-recorder.ts`), so recording from the EP-133 audio input would not work
-until the webview exposes `mediaDevices`. Only its existence was checked; `getUserMedia` was not
-called, because the app has no `NSMicrophoneUsageDescription` yet (ticket 24).
+finding outside the D3 trigger set. Only its existence was checked; `getUserMedia` was not called,
+because the app has no `NSMicrophoneUsageDescription` yet (ticket 24).
+
+Effect on the Studio, from the source: until `navigator.mediaDevices` exists, these do not work in
+the desktop app.
+
+- `audio/live-strip.ts`: `openDeviceInput` (the EP-133's USB audio), `openMicrophoneInput` and
+  `openTabAudioInput` (through `getDisplayMedia`) each throw "audio input is unavailable" or "tab
+  audio capture is unavailable". `designer-store.ts` `startRecording` uses one of the three for the
+  Sample tab's "● Record EP-133", "Mic" and tab recording, and `audio/ep133-recorder.ts` takes
+  `openDeviceInput` as its default input. `LiveStripEngine.start` (the live strip's listen button)
+  also calls `openDeviceInput`.
+- `audio/live-strip.ts`: `openPermittedDeviceInput`, which `LiveStripEngine.autoStartIfPermitted`
+  calls, returns `null` without an error, so the live strip does not start by itself.
+- `audio/preview-output.ts`: `outputs()` returns an empty list without an error, so the preview
+  output picker lists no devices.
+
+Open risk, follow-up owned by ticket 24: once `NSMicrophoneUsageDescription` and the audio-input
+entitlement are in the release build, re-run the probe's `mediaDevices` line on the release `.app`
+(existence only, no `getUserMedia` call) and record the result in this note. Whether those two
+changes make `navigator.mediaDevices` appear is not known. If it is still `undefined` after 24, it
+blocks HC-08 and HC-09 in ticket 40 and needs its own ticket.
 
 ## Hand checks for 26
 
@@ -137,7 +157,9 @@ The trigger set is `isSecureContext`, the lock request, `crypto.randomUUID` and 
 
 Under the ticket's rule table, `isSecureContext` true plus a resolving lock request is the first
 row, so no polyfill and no localhost server are needed. No trigger-set row failed while
-`isSecureContext` was true, so there is no WebKit gap to record and no follow-up from this table.
+`isSecureContext` was true, so there is no WebKit gap inside the trigger set. The one failed row,
+`navigator.mediaDevices`, is outside the trigger set. It is a follow-up owned by ticket 24; see the
+paragraphs after the results table.
 
 The author's answer to the D3 open question is not recorded: the "Open questions" entry in ticket 13
 is still unanswered. It does not matter while the outcome is `none`, but 27 must still check it

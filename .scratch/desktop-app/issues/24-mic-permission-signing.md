@@ -26,9 +26,10 @@ Changes:
    - To see the prompt again: `tccutil reset Microphone com.diegorv.koko.ep133-studio`.
    - The devtools decision. With the default, the release `.app` keeps the web inspector (right-click, then Inspect Element). The feature uses private macOS API, which matters only for the App Store, and that is not planned. Turn it off before handing the app to testers.
 6. In `apps/desktop/PLAN.md` D9, replace the line from 04 that leaves the hardened-runtime choice to the Phase 1 signing work with the choice made here, and link the README section. Change nothing else in the plan.
+7. Check `navigator.mediaDevices` on the release `.app` built with items 1 to 3. Ticket 13's probe found it `undefined` in the release app ([SPIKE_PROD_BUILD.md](../../../apps/desktop/SPIKE_PROD_BUILD.md)), so every `getUserMedia`, `getDisplayMedia` and `enumerateDevices` call above fails or returns nothing. Rebuild the probe from the local branch `spike/prod-build-probe` on top of this ticket's changes (the note names the SHA and the commands), or use an equivalent existence-only check, and record the result in `apps/desktop/SPIKE_PROD_BUILD.md`. Check existence only: do not call `getUserMedia`. Whether the usage description and the entitlement make `navigator.mediaDevices` appear is not known. If it is still `undefined`, file a follow-up ticket.
 
 Out of scope:
-- Checking that the microphone prompt appears and that capture works. Only a person can answer the TCC prompt; 40 does this on the device.
+- Checking that the microphone prompt appears and that capture works. Only a person can answer the TCC prompt; 40 does this on the device. The existence check of `navigator.mediaDevices` in item 7 is in scope; recording audio is not.
 - Developer ID signing, notarization, a DMG, and the sandbox (D9, "not planned").
 - Any other entitlement. If the signed `.app` fails to launch or the Studio does not load under the hardened runtime, stop. Record `codesign -dv`, the crash report from `~/Library/Logs/DiagnosticReports/` or the `log show --last 5m --predicate 'process == "ep133-desktop"'` output, and ask the author before adding anything such as `com.apple.security.cs.allow-jit`.
 - The Rust entry module (`apps/desktop/src-tauri/src/main.rs`).
@@ -53,6 +54,7 @@ Commands run after `pnpm tauri build` from `apps/desktop`. Here `APP` is `apps/d
 - [ ] `git ls-files apps/desktop/src-tauri/Info.plist apps/desktop/src-tauri/Entitlements.plist` lists both files. If the hardened runtime is off, it lists only Info.plist
 - [ ] The devtools feature matches the recorded choice. With the default, `grep -n devtools apps/desktop/src-tauri/Cargo.toml` finds the feature on the `tauri` dependency
 - [ ] The README's "Signing and permissions" section has the signing and hardened-runtime choice with its reason, the re-prompt note, the `tccutil reset` line and the devtools decision. PLAN.md D9 names the same hardened-runtime choice
+- [ ] `apps/desktop/SPIKE_PROD_BUILD.md` records the `navigator.mediaDevices` result measured on the release `.app` built with this ticket's usage description and entitlement. If it is still `undefined`, this ticket files a follow-up ticket and says so in its `## Comments`, because HC-08 and HC-09 cannot pass without it
 
 ## Open questions
 
@@ -63,3 +65,7 @@ The defaults in items 3 and 4 apply unless the author answers before the work st
 - Should the devtools feature stay on in the release build? It is on by default.
   - On: the release `.app` keeps the web inspector, which 03's `devtools` evidence and 40's console-error step use. The feature calls private macOS API, so App Store review would reject the app. The App Store is not planned.
   - Off: the release `.app` has no inspector. Runs that need the console must use `pnpm tauri build --debug`, which is a build kind 03 does not list, and 03 and 40 then need updating.
+
+## Comments
+
+Item 7 and its acceptance criterion were added because ticket 13's probe found `navigator.mediaDevices` undefined in the release app.
