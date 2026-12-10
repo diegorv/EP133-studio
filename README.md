@@ -141,8 +141,17 @@ Two things to know before you use it from this fork:
 
 ## Development
 
+Run the app from the repo root:
+
 ```sh
 pnpm install --frozen-lockfile
+pnpm --filter @ep133/desktop tauri dev
+```
+
+Run the checks. The Studio's WASM bindings are generated, so build them once before the first typecheck:
+
+```sh
+pnpm --filter @ep133/studio build:wasm
 pnpm typecheck
 pnpm lint:studio
 pnpm test:studio
