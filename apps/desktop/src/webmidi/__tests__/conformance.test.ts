@@ -554,3 +554,97 @@ describe("native connection races", () => {
     expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
   });
 });
+
+describe("implicit open that waits for a native close", () => {
+  const twoOutputs: PortList = {
+    inputs: [],
+    outputs: [
+      { id: "A", name: "A" },
+      { id: "B", name: "B" },
+    ],
+  };
+
+  const trace = (h: ReturnType<typeof harness>) =>
+    h.fakeInvoke.calls.map((call) =>
+      call.command === "midi_send" ? "midi_send" : `${call.command}(${String(call.args?.id)})`,
+    );
+
+  it("holds every queued message until the same object has reopened after its own close", async () => {
+    const h = harness({ initial: twoOutputs });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const a = access.outputs.get("A")!;
+    const b = access.outputs.get("B")!;
+    await a.open();
+    await b.open();
+
+    h.fakeInvoke.hold("midi_close_output");
+    const closing = a.close();
+    await flushMicrotasks();
+    a.send([0xa1]);
+    b.send([0xb1]);
+    a.send([0xa2]);
+    await flushMicrotasks(12);
+
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    h.fakeInvoke.resolveNext();
+    await closing;
+    await flushMicrotasks(20);
+
+    expect(trace(h)).toEqual([
+      "midi_open_output(A)",
+      "midi_open_output(B)",
+      "midi_close_output(A)",
+      "midi_open_output(A)",
+      "midi_send",
+    ]);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "A", bytes: [0xa1], atMs: null },
+      { id: "B", bytes: [0xb1], atMs: null },
+      { id: "A", bytes: [0xa2], atMs: null },
+    ]);
+    expect(a.connection).toBe("open");
+  });
+
+  it("holds every queued message until a closed output of another access has opened after the last close", async () => {
+    const h = harness({ initial: twoOutputs });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const x = await requestMIDIAccess();
+    const y = await requestMIDIAccess();
+    const xA = x.outputs.get("A")!;
+    const xB = x.outputs.get("B")!;
+    const yA = y.outputs.get("A")!;
+    await yA.open();
+    await xB.open();
+
+    h.fakeInvoke.hold("midi_close_output");
+    const closing = yA.close();
+    await flushMicrotasks();
+    xA.send([0xa7]);
+    xB.send([0xb8]);
+    xA.send([0xa9]);
+    await flushMicrotasks(12);
+
+    expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    h.fakeInvoke.resolveNext();
+    await closing;
+    await flushMicrotasks(20);
+
+    expect(trace(h)).toEqual([
+      "midi_open_output(A)",
+      "midi_open_output(B)",
+      "midi_close_output(A)",
+      "midi_open_output(A)",
+      "midi_send",
+    ]);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "A", bytes: [0xa7], atMs: null },
+      { id: "B", bytes: [0xb8], atMs: null },
+      { id: "A", bytes: [0xa9], atMs: null },
+    ]);
+    expect(xA.connection).toBe("open");
+    expect(yA.connection).toBe("closed");
+  });
+});

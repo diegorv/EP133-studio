@@ -50,7 +50,7 @@ interface NativeConnection {
 export interface NativeConnections {
   acquire(type: PortType, id: string): Promise<void>;
   release(type: PortType, id: string): Promise<void>;
-  /** The native open in flight for an id, so the send pump can wait for it. */
+  /** The acquisition in flight for an id (close wait and open), so the send pump can wait for it. */
   pendingOpen(type: PortType, id: string): Promise<void> | undefined;
   addInputSink(sink: InputSink): void;
   removeInputSink(sink: InputSink): void;
@@ -81,10 +81,15 @@ export function createNativeConnections(
     for (const sink of record.subscribers) sink.deliver(bytes);
   };
 
+  // `opening` covers the wait for a native close in flight as well as the open command,
+  // so the send pump holds messages for the whole acquisition: Rust rejects a message
+  // for an id that is not open yet.
   const startOpen = (record: NativeConnection): Promise<void> => {
-    const channel = record.type === "input" ? deps.createChannel() : undefined;
-    if (channel) channel.onmessage = (bytes) => fanOut(record, bytes);
     const opening = (async () => {
+      // A failed close must not wedge every later open on this id.
+      while (record.closing) await record.closing.catch(() => {});
+      const channel = record.type === "input" ? deps.createChannel() : undefined;
+      if (channel) channel.onmessage = (bytes) => fanOut(record, bytes);
       await deps.invoke(
         record.type === "input" ? "midi_open_input" : "midi_open_output",
         record.type === "input" ? { id: record.id, onMessage: channel } : { id: record.id },
@@ -115,11 +120,6 @@ export function createNativeConnections(
         }
         if (record.opening) {
           await record.opening;
-          continue;
-        }
-        if (record.closing) {
-          // A failed close must not wedge every later open on this id.
-          await record.closing.catch(() => {});
           continue;
         }
         break;
