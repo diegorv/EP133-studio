@@ -1,10 +1,10 @@
 [package]
-name = "ep133-desktop-poc"
+name = "ep133-desktop"
 version = "0.0.0"
 edition = "2021"
 publish = false
 
-# Standalone workspace: keeps this POC out of the repo's Cargo workspace and its lockfile.
+# Standalone workspace: keeps this crate out of the repo's Cargo workspace and its lockfile.
 [workspace]
 
 [build-dependencies]

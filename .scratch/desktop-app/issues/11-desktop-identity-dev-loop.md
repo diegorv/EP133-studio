@@ -16,7 +16,7 @@ The identity and docs parts of Phase 1. Config, a rename and docs only, so there
      - the `CLIENT` constant (the CoreMIDI client name other MIDI tools see) becomes "EP-133 Studio";
      - the window title in `setup` becomes "EP-133 Studio". The window is built in Rust and `app.windows` is empty, so no config key sets the title;
      - the midir connection names "ep133-poc-in" and "ep133-poc-out", in `midi_open_input` and `midi_open_output`, become "ep133-in" and "ep133-out".
-2. Set `identifier` in `tauri.conf.json` from "dev.local.ep133-studio-poc" to `io.github.diegorv.ep133-studio`. PLAN.md decided this value, and R7 says it must never change again. The webview's storage is keyed by it, including the OPFS backup checkpoints. So are the single-instance socket (23), the log folder under ~/Library/Logs (25) and the mic permission (24). Nothing is migrated from the POC identifier.
+2. Set `identifier` in `tauri.conf.json` from "dev.local.ep133-studio-poc" to `com.diegorv.koko.ep133-studio`. PLAN.md decided this value, and R7 says it must never change again. The webview's storage is keyed by it, including the OPFS backup checkpoints. So are the single-instance socket (23), the log folder under ~/Library/Logs (25) and the mic permission (24). Nothing is migrated from the POC identifier.
 3. Make the dev loop one command, in `tauri.conf.json` `build`:
    - Set `devUrl` to `http://127.0.0.1:5175`. That is the host and port `apps/studio/vite.config.ts` already uses, with `strictPort`. Do not change the Vite config. The POC's 5185 existed only for the README's manual `vite --port 5185` workaround.
    - Add `beforeDevCommand`: `pnpm --filter @ep133/studio build:wasm && pnpm --filter @ep133/studio dev`.
@@ -42,7 +42,7 @@ The identity and docs parts of Phase 1. Config, a rename and docs only, so there
    - Build: `pnpm tauri build` from `apps/desktop` produces `src-tauri/target/release/bundle/macos/EP-133 Studio.app`.
    - Install and run: `rm -rf "/Applications/EP-133 Studio.app"`, then `cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/`, then `open "/Applications/EP-133 Studio.app"`. The release app needs no dev server.
    - Storage: dev and release builds do not share localStorage or OPFS backups. Dev loads `http://127.0.0.1:5175`, release loads the bundled origin, and WebKit keeps storage per origin.
-   - Identifier: never change `io.github.diegorv.ep133-studio`. Changing it moves the app's storage, OPFS backup checkpoints included (PLAN.md R7).
+   - Identifier: never change `com.diegorv.koko.ep133-studio`. Changing it moves the app's storage, OPFS backup checkpoints included (PLAN.md R7).
 
 Out of scope:
 - `src-tauri/polyfill.js`, including its `[tauri-poc]` log tag. 32 edits its log helper, and 36 deletes the file.
@@ -62,9 +62,13 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `grep -niw poc apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock apps/desktop/src-tauri/src/main.rs` prints nothing, and the README heading does not say "POC"
-- [ ] `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked` passes. `git diff` of `apps/desktop/src-tauri/Cargo.lock` changes only the root package's name, and `git diff --exit-code -- Cargo.lock` passes at the repo root
-- [ ] After `pnpm tauri build`, `plutil -p "apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app/Contents/Info.plist"` shows CFBundleName "EP-133 Studio" and CFBundleIdentifier "io.github.diegorv.ep133-studio", and CFBundleExecutable has no "poc"
-- [ ] Fresh-checkout dev loop, on a Mac with a display and no EP-133 needed: run `rm -rf apps/studio/src/api/ep133/generated` and make sure nothing listens on 127.0.0.1:5175. Then `pnpm tauri dev` from `apps/desktop` builds the WASM, starts Vite and opens a window titled "EP-133 Studio" that reaches the Studio's connect screen. The devtools console shows no failed import of `generated/koii_wasm.js`
-- [ ] Following the README's install steps, the copied `/Applications/EP-133 Studio.app` starts and shows the connect screen with no dev server running
-- [ ] The README has every command listed in item 4 (the wasm32 target, the wasm-bindgen install line or `KOII_WASM_BINDGEN`, `pnpm install --frozen-lockfile`, `pnpm tauri dev`, `pnpm tauri build`, the .app path, the copy and `open` lines), plus the one-client warning, the storage note and the never-change-the-identifier note. It has no `--port 5185` and no two-terminal flow
+- [x] `grep -niw poc apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock apps/desktop/src-tauri/src/main.rs` prints nothing, and the README heading does not say "POC"
+- [x] `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked` passes. `git diff` of `apps/desktop/src-tauri/Cargo.lock` changes only the root package's name, and `git diff --exit-code -- Cargo.lock` passes at the repo root
+- [x] After `pnpm tauri build`, `plutil -p "apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app/Contents/Info.plist"` shows CFBundleName "EP-133 Studio" and CFBundleIdentifier "com.diegorv.koko.ep133-studio", and CFBundleExecutable has no "poc"
+- [x] Fresh-checkout dev loop, on a Mac with a display and no EP-133 needed: run `rm -rf apps/studio/src/api/ep133/generated` and make sure nothing listens on 127.0.0.1:5175. Then `pnpm tauri dev` from `apps/desktop` builds the WASM, starts Vite and opens a window titled "EP-133 Studio" that reaches the Studio's connect screen. The devtools console shows no failed import of `generated/koii_wasm.js`
+- [x] Following the README's install steps, the copied `/Applications/EP-133 Studio.app` starts and shows the connect screen with no dev server running
+- [x] The README has every command listed in item 4 (the wasm32 target, the wasm-bindgen install line or `KOII_WASM_BINDGEN`, `pnpm install --frozen-lockfile`, `pnpm tauri dev`, `pnpm tauri build`, the .app path, the copy and `open` lines), plus the one-client warning, the storage note and the never-change-the-identifier note. It has no `--port 5185` and no two-terminal flow
+
+## Comments
+
+Verified in the worktree: the `poc` greps, `cargo check --locked` (only the root crate's name in the Cargo.lock diff, the repo's own lock unchanged), `pnpm tauri build` and `plutil`, the dev loop with the WASM bindings removed first, and the README's install steps against `/Applications`. The devtools console was not available, so the missing `generated/koii_wasm.js` import was checked through `apps/studio/logs/ep133-debug.log` and the `tauri dev` output instead, both clean; the checkout was not fresh-cloned, only its generated bindings were removed. The repo owner changed the identifier to `com.diegorv.koko.ep133-studio` before the ticket landed.
