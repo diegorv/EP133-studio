@@ -80,7 +80,7 @@ Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 4
 - **Ticket 17** has one unticked manual check, in Chrome with the EP-133 connected.
 - **Hardware sessions**, as the author grouped them: 26 (no device, unblocked now); 19 and 20; 40, 41 and 43; then 52, 51, 38, 54 and 57. The answers the author gave to each run's open questions are under `## Comments` in those tickets.
 - **For 40**: the microphone prompt and real capture (HC-08, HC-09) were never exercised; `navigator.mediaDevices` exists in the signed build, and that is all that was measured. Tab audio needs the Screen Recording permission. The grant can be lost after each rebuild.
-- **After the rename**: the logo is still drawn as "EP-133 STUDIO" (`docs/assets/logo.svg`, `logo-dark.svg`, `packages/ui/src/brand-logo.tsx`), and sixteen screenshots show the old name, one of them the site's Open Graph image. Three places render the name in upper case through a CSS class. `README.md` links to `ep133.app/studio`, the upstream deployment. The old app is still in `/Applications`.
+- **After the rename**: screenshots still show the old name. Three places render the name in upper case through a CSS class. The old app is still in `/Applications`.
 - **Boxes left for the author**: 33's playback check (connect to the EP-133 or an IAC bus, play 15 s, see `lateness window`/`session` lines every 5 s, the `bridge 5s:` line, and the `midi_stats` readout).
 - **For 41**: 34's `t` and `dt` are taken when the callback runs on the main run loop, so a busy main thread adds to both.
 - **For 52**: `send` reads the clock per entry; `wake` uses one `now` per drain by design. Entries drained at the start of `send_batch` count in both.
