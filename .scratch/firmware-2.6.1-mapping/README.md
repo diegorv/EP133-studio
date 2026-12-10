@@ -1,7 +1,7 @@
 # EP-133 firmware 2.6.1 — pad / MIDI mapping verification
 
-Status: **static and read-only checks pass; write checks pending.** The
-read-only run is recorded below.
+Status: **static, read-only and reversible-write checks pass.** The full
+project-write HIL suite (`test_device_json.py`) was not run.
 
 This checklist closes one question: does the pad / MIDI mapping the Studio
 relies on still behave on EP-133 OS **2.6.1**? It is read-only until the
@@ -119,7 +119,12 @@ monitor and any on-device sequencer use, not the computer-driven song.
 | 2026-12-10 | 2.6.1 | R2 active project | pass | project 7, fid 9000 |
 | 2026-12-10 | 2.6.1 | R3 48 pad nodes | pass | project 7 and project 8 read; no `_raw`; project 8 matches `pad-changes.json` (B1 ch 2, C1 ch 3, D1–D6) |
 | 2026-12-10 | 2.6.1 | R4 pad press → note | pass | A1–A9 → 39–47, B1–B9 → 51–59, C1–C9 → 63–71, D1–D9 → 75–83, all ch1, vel 100, note-off = note-on vel 0 |
-| 2026-12-10 | 2.6.1 | R5 note-out law | pending | needs the device's internal sequencer |
+| 2026-12-10 | 2.6.1 | R5 note-out, channel 0 | pass | project 7 scene 1 (a01/b01/c02/d01) emitted 42, 38, 37, 75, 63, 51 — map notes, not event note 60 |
+| 2026-12-10 | 2.6.1 | R5 note-out, channel ≥1 | pass | A4 temporarily on ch 2 emitted 60; AEnter/A0/B1/C1/D1 stayed on map notes 38/37/51/63/75 |
+| 2026-12-10 | 2.6.1 | W1 midi.channel | pass | project 7 A4 0 → 2 → 0, read back each step |
+| 2026-12-10 | 2.6.1 | W2 playmode/release | pass | project 7 D1 oneshot/255 → key/128 → oneshot/255, read back |
+| 2026-12-10 | 2.6.1 | W3 open_project | pass | `reload_project(9, cycle=True)` → active fid 11000; `reload_project(7)` → active fid 9000, both with readbacks |
+| 2026-12-10 | 2.6.1 | W4 sym assignment | pass | project 9 A. sym 601 + trim 0..21702 read back; clear to `{"sym": 0}` read back |
 
 Session notes:
 
@@ -132,5 +137,12 @@ Session notes:
   with note-off sent as note-on velocity 0. The `.` `0` `Enter` pads were not
   pressed; the group base plus the 12-note offset and the official table put
   them at 36–38, 48–50, 60–62 and 72–74.
-- The remaining question is only the runtime note-out law (R5), which needs
-  the device's internal sequencer, not the computer-driven playback.
+- R5 used external MIDI start + 24 PPQN clock at 120 BPM; the device played
+  project 7 scene 1 (a01/b01/c02/d01). With A4 on channel 2, the same a01
+  events emitted 60 while the channel-0 pads kept their map notes.
+- W1–W4 were restored and read back. Final state: active project 7, A4
+  channel 0, D1 oneshot/255, project 9 A. `{"sym": 0}`, and project 8 B1/C1/D1
+  unchanged.
+- The `midi_note_out` result matches kmorrill's 2.6.1 regression and the
+  official 2.6 note-out rule. The state restore was verified with a fresh
+  read of the affected fids.
