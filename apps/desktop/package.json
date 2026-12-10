@@ -5,7 +5,7 @@
   "description": "A desktop studio for your EP-133 K.O. II.",
   "scripts": {
     "tauri": "tauri",
-    "icon": "tauri icon ../site/src/app/icon.svg",
+    "icon": "tauri icon ../../docs/assets/koko-133studio-icon.svg",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

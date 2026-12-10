@@ -7,19 +7,19 @@ function BrandShowcase() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card className="flex flex-col justify-between gap-6 p-6 shadow-none">
           <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-te-muted">
-            BrandMark · 1:1 Badge
+            BrandMark · App Icon
           </span>
           <div className="flex items-end gap-5">
-            <BrandMark size={24} title="EP-133 small mark" />
-            <BrandMark size={36} title="EP-133 medium mark" />
-            <BrandMark size={52} title="EP-133 large mark" />
+            <BrandMark size={24} title="koko.133studio small mark" />
+            <BrandMark size={36} title="koko.133studio medium mark" />
+            <BrandMark size={52} title="koko.133studio large mark" />
           </div>
           <span className="font-mono text-[11px] text-te-ink-2">Sizes: 24px / 36px / 52px</span>
         </Card>
 
         <Card className="flex flex-col justify-between gap-6 p-6 shadow-none">
           <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-te-muted">
-            BrandWordmark · Vector Silkscreen
+            BrandWordmark · Vector Lettering
           </span>
           <div className="flex flex-col gap-4">
             <BrandWordmark height={18} />

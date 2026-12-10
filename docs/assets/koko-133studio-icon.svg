@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="koko.133studio">
+  <title>koko.133studio</title>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#181615" />
+  <g fill="#faf9f6">
+    <rect x="220" y="220" width="270" height="270" rx="58" />
+    <rect x="534" y="220" width="270" height="270" rx="58" />
+    <rect x="220" y="534" width="270" height="270" rx="58" />
+  </g>
+  <rect x="534" y="534" width="270" height="270" rx="58" fill="#f15a22" />
+  <g fill="none" stroke="#181615" stroke-width="39" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M316 276V434M390 335L316 399M348 371L395 434" />
+    <circle cx="669" cy="355" r="66" />
+    <path d="M316 590V748M390 649L316 713M348 685L395 748" />
+    <circle cx="669" cy="669" r="66" />
+  </g>
+</svg>
