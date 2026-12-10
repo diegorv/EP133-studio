@@ -90,14 +90,23 @@ Runbook: `apps/desktop/h3/README.md` on the branch. Its first line says the bran
 
 ## Acceptance criteria
 
-- [ ] Branch `spike/h3-taps` exists locally in its own worktree, based on `b70a8d3`, with every change committed. It is not pushed and has no PR.
-- [ ] `node --test apps/desktop/h3/join.test.mjs` passes. It was written before `join.mjs` and seen failing. It checks the fixture's per-read pages and KB/s, n, mean, p50 and p99 for every hop and total, the Chrome-style read with Worker rows only, the kept negative delta, the dropped non-page id and the wrapped id.
-- [ ] `ipc out` and `ipc in` are separate rows in the report
-- [ ] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes on the branch
-- [ ] `pnpm --filter @ep133/studio typecheck`, `pnpm lint:studio` and `pnpm test:studio` pass on the branch
-- [ ] Taps off: with `H3_TAPS` and `VITE_H3_TAPS` unset, `git diff main` shows every tap site behind one boolean check, and nothing is buffered, invoked or fetched
-- [ ] `apps/desktop/h3/README.md` holds the throwaway notice and every runbook item above, and records what `host_us` is
+- [x] Branch `spike/h3-taps` exists locally in its own worktree, based on `b70a8d3`, with every change committed. It is not pushed and has no PR.
+- [x] `node --test apps/desktop/h3/join.test.mjs` passes. It was written before `join.mjs` and seen failing. It checks the fixture's per-read pages and KB/s, n, mean, p50 and p99 for every hop and total, the Chrome-style read with Worker rows only, the kept negative delta, the dropped non-page id and the wrapped id.
+- [x] `ipc out` and `ipc in` are separate rows in the report
+- [x] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes on the branch
+- [x] `pnpm --filter @ep133/studio typecheck`, `pnpm lint:studio` and `pnpm test:studio` pass on the branch
+- [x] Taps off: with `H3_TAPS` and `VITE_H3_TAPS` unset, `git diff main` shows every tap site behind one boolean check, and nothing is buffered, invoked or fetched
+- [x] `apps/desktop/h3/README.md` holds the throwaway notice and every runbook item above, and records what `host_us` is
 
 ## Open questions
 
 - H3 scope (10/20): include the upload path (-8%) as a second run, or keep it out of scope? Out of scope is the default here. Including it would add Worker taps around the upload's per-page delay (`UploadDelay::Page` in `crates/koii-device/src/protocol/upload.rs`, reached through `SampleUpload` in `worker.ts`) and a write-direction table in the join script.
+
+## Comments
+
+- The instrument is on the local branch `spike/h3-taps` at `4559ce4`, seven commits on top of `b70a8d3`. It is not pushed and not merged, and 20 runs it from this branch.
+- Checked on the branch: `node --test apps/desktop/h3/join.test.mjs` passes (9 tests), the desktop crate builds, and the Studio typecheck and tests pass. `pnpm lint:studio` shows only the `noArrayIndexKey` error that already exists at `b70a8d3` and is fixed on the main line. A smoke run without the device logged the `on` lines from the Rust and page sides with the taps on, and no `[h3]` line with them off.
+- Not checked: no page tap has fired yet, because that needs the EP-133. The Worker's `on` line and every per-page line first appear in 20's run.
+- For 20: `rs_sent` is logged only for immediate sends in `midi_send`. File pages are immediate sends, so the hop table covers them; scheduled notes are not tapped.
+- For 20: the `coremidi delivery` row spans the first packet of a reply to the callback at its last packet when the reply arrives in several packets, so it is not CoreMIDI dispatch latency alone. The branch README says so.
+- For 20: keep to one `read-sample` job per log file, as the runbook says. If a read fails in a log that holds several reads, the KB/s of the failed read is paired with the next read's end and comes out too low; the hop table is not affected.
