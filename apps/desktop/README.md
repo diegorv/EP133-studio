@@ -60,6 +60,30 @@ open "/Applications/EP-133 Studio.app"
 
 The release app needs no dev server.
 
+## Signing and permissions
+
+`pnpm tauri build` signs the `.app` ad-hoc (`bundle.macOS.signingIdentity` `-`), with the hardened
+runtime and the `com.apple.security.device.audio-input` entitlement from
+`src-tauri/Entitlements.plist`. The hardened runtime is Tauri's default and is what notarization
+would need later (PLAN.md D9), and macOS treats every audio input as the microphone, so the
+entitlement is what lets the app open one under it.
+
+`src-tauri/Info.plist` adds `NSMicrophoneUsageDescription`, the sentence macOS shows in the
+permission prompt. It holds only that key because the file overrides the generated Info.plist.
+
+macOS may ask for microphone permission again after each rebuild. An ad-hoc signature has no team
+identity, so the grant is tied to the code hash, which changes with every build. This is accepted
+(PLAN.md D9). To see the prompt again:
+
+```sh
+tccutil reset Microphone com.diegorv.koko.ep133-studio
+```
+
+The release `.app` keeps the web inspector, because the `tauri` dependency has the `devtools`
+feature: right-click, then Inspect Element. The feature calls private macOS API, which matters only
+for App Store review, and the App Store is not planned. Turn it off before handing the app to
+testers.
+
 ## Single instance
 
 Only one copy runs per identifier. A second copy started with `open -n`, by running the binary

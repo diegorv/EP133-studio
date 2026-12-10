@@ -303,8 +303,9 @@ These are in scope:
   ([tauri-utils `config.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-utils/src/config.rs)),
   and the bundler passes `--options runtime` for any identity, the ad-hoc `-` included
   ([tauri-macos-sign `keychain.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri-macos-sign/src/keychain.rs)).
-  So it needs the `com.apple.security.device.audio-input` entitlement, or the hardened runtime has to
-  be turned off. The choice is made with the phase 1 signing work.
+  So it needs the `com.apple.security.device.audio-input` entitlement; the hardened runtime stays on
+  and the release `.app` carries that one entitlement
+  ([README](README.md#signing-and-permissions)).
 - README steps for copying the `.app` to `/Applications`.
 
 What that leaves out:
