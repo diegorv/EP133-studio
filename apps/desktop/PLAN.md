@@ -409,7 +409,8 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   - The POC polyfill's probe line goes to it through the `log_lines` command instead of the Vite
     endpoint, which does not exist under `tauri://`.
   - Phase 2 rebuilds this on top of the factory.
-- **Port ids.** Log the `midir` port ids on every poll. One unplug and replug in this phase's hardware
+- **Port ids.** Log each port transition (appear, disappear, rename) with its `midir` id and name. One
+  unplug and replug in this phase's hardware
   run shows whether the ids change across a replug, which phase 2 needs to reopen a port that comes
   back (R4).
 - **`HARDWARE_CHECKLIST.md`.** Create it with the items in D8 and a table to record each run's

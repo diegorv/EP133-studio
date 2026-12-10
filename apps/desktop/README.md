@@ -39,8 +39,9 @@ must be free, so stop any `pnpm dev:studio` first.
 To run the Studio in Chrome at the same time, open `http://127.0.0.1:5175` in Chrome. Both clients
 then append to the same debug log.
 
-In dev, the polyfill's lines and the Studio's debug log go to `apps/studio/logs/ep133-debug.log`
-through the Vite dev route.
+In dev, the polyfill's `[tauri-poc]` lines go to
+`~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (see [Logs](#logs)). The Studio's own
+debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite dev route until 44.
 
 ## Build
 
@@ -68,8 +69,9 @@ The file name is set explicitly in `main.rs`. The plugin derives the active file
 `Path::with_extension("log")`, which replaces everything after the last dot, so its default name
 `koko.133studio` would shorten to `koko.log`.
 
-In dev, the Studio's own debug log and the polyfill's `log()` lines still go to
-`apps/studio/logs/ep133-debug.log` through the Vite dev route, not to this file.
+In dev and in release, the polyfill's `[tauri-poc]` lines go to this file, through the `log_lines`
+command. The Studio's own debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite
+dev route until 44.
 
 ## Install and run
 
