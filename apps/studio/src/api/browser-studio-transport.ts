@@ -1,7 +1,7 @@
 import { GROUPS, type GroupId, noteName } from "@ep133/core/device";
 import { downloadBlob } from "@/components/ui/download";
 import { BrowserTransport, type BrowserTransportOptions, midiAccessError } from "./browser-transport";
-import { debugLog, debugLogEnabled, summarize } from "./debug-log";
+import { debugLog, isDebugLogEnabled, summarize } from "./debug-log";
 import type { DevicePad, JobResult, Sound } from "./ep133/messages";
 import {
   CommandError,
@@ -1993,7 +1993,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     name: K,
     body?: CommandMap[K]["req"],
   ): Promise<CommandMap[K]["res"]> {
-    if (!debugLogEnabled) return runCommand(name, body);
+    if (!isDebugLogEnabled()) return runCommand(name, body);
     const startedAt = performance.now();
     const elapsed = () => Math.round(performance.now() - startedAt);
     debugLog("command", `${name} ${summarize(body ?? {})}`);

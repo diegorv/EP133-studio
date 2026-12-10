@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { PAD_KEYS } from "@ep133/core/device";
-import { debugLine, debugLogEnabled, summarize } from "../debug-log";
+import { debugLine, isDebugLogEnabled, summarize } from "../debug-log";
 import { type BackupChecksums, toCrc, verifyBackupFiles } from "./backup";
 import { captureBackup, type SampleReadCheckpoint } from "./capture-backup";
 import {
@@ -63,7 +63,7 @@ function notify(message: WorkerMessage) {
 }
 
 function trace(message: string) {
-  if (debugLogEnabled) notify({ type: "log", line: debugLine("worker", message) });
+  if (isDebugLogEnabled()) notify({ type: "log", line: debugLine("worker", message) });
 }
 
 function progress(message: string, bytes?: { done: number; total: number }) {
@@ -113,13 +113,13 @@ function exchange(
 ) {
   signal.throwIfAborted();
   const frame = protocol.start(payload);
-  const request = debugLogEnabled ? file_describe_request(payload) : "";
+  const request = isDebugLogEnabled() ? file_describe_request(payload) : "";
   const sentAt = performance.now();
   trace(`-> ${request}`);
   return new Promise<Uint8Array>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
     function finish(reply?: Uint8Array, error?: unknown) {
-      if (debugLogEnabled) {
+      if (isDebugLogEnabled()) {
         const ms = Math.round(performance.now() - sentAt);
         trace(
           reply !== undefined

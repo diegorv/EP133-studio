@@ -442,6 +442,23 @@ describe("BrowserStudioTransport", () => {
     expect(new TextDecoder().decode(xml.bytes)).toContain("<score-partwise");
   });
 
+  it("sends command trace lines to a host sink", async () => {
+    const sink = vi.fn();
+    vi.stubGlobal("__ep133DebugSink", sink);
+    cleanups.push(() => vi.unstubAllGlobals());
+    const transport = createBrowserStudioTransport({
+      loadWasm: async () => fakeWasmModule(),
+      storage: memoryStorage(),
+    });
+
+    await transport.command("check", { text: "@bpm 96\nkick: x..x" });
+
+    await vi.waitFor(() => expect(sink).toHaveBeenCalled());
+    const lines = sink.mock.calls.flatMap(([batch]) => batch as string[]);
+    expect(lines.some((line) => line.includes("[command] check "))).toBe(true);
+    expect(lines.some((line) => /\[command\] check ok in \d+ ms/.test(line))).toBe(true);
+  });
+
   it("persists patterns, songs, aliases, and sound designs and emits playback events", async () => {
     const storage = memoryStorage();
     const transport = createBrowserStudioTransport({
