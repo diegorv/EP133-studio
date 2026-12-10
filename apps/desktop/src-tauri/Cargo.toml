@@ -11,6 +11,10 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# A crate, not a module, for two reasons: `cargo test -p bridge-core` builds neither tauri-build
+# nor the app's build.rs, so it does not need polyfill.js; and the compiler enforces that it
+# depends on neither tauri nor midir.
+bridge-core = { path = "bridge-core" }
 tauri = { version = "~2.13", features = ["devtools"] }
 midir = "0.11"
 serde = { version = "1", features = ["derive"] }

@@ -1,12 +1,12 @@
 // EP-133 Studio in a Tauri window. WKWebView has no Web MIDI, so polyfill.js implements the subset
 // the Studio uses on top of these midir commands.
 
+use bridge_core::{OutMessage, Scheduler, Sink, Stats};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
-use serde::{Deserialize, Serialize};
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
 
@@ -24,53 +24,22 @@ struct Ports {
     outputs: Vec<PortInfo>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OutMessage {
-    id: String,
-    #[serde(default)]
-    bytes: Vec<u8>,
-    /// When to send, in Unix epoch milliseconds (page: performance.timeOrigin + timestamp).
-    /// Absolute, so IPC latency does not shift the note.
-    #[serde(default)]
-    at_ms: Option<f64>,
-    /// Drop this output's scheduled messages, like MIDIOutput.clear().
-    #[serde(default)]
-    clear: bool,
-}
-
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Lateness {
-    count: u64,
-    total_us: u64,
-    max_us: u64,
-}
-
-impl Lateness {
-    fn add(&mut self, late_us: u64) {
-        self.count += 1;
-        self.total_us += late_us;
-        self.max_us = self.max_us.max(late_us);
-    }
-}
-
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Stats {
-    /// Scheduler thread: deadline to actual send.
-    scheduled: Lateness,
-    /// Page to Rust, one way: batch sentMs to command start.
-    ipc: Lateness,
-}
-
 #[derive(Default)]
 struct Outputs {
     open: HashMap<String, MidiOutputConnection>,
-    /// (deadline, sequence, port id, bytes); the sequence keeps equal deadlines in send order.
-    queue: BinaryHeap<Reverse<(Instant, u64, String, Vec<u8>)>>,
-    next: u64,
-    stats: Stats,
+    scheduler: Scheduler,
+}
+
+/// The open-connection map as a [`Sink`]; the orphan rule forbids implementing it on `HashMap`.
+struct Connections<'a>(&'a mut HashMap<String, MidiOutputConnection>);
+
+impl Sink for Connections<'_> {
+    fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        match self.0.get_mut(id) {
+            Some(connection) => connection.send(bytes).map_err(err),
+            None => Err("MIDI output is not open".to_string()),
+        }
+    }
 }
 
 type SharedOutputs = Arc<(Mutex<Outputs>, Condvar)>;
@@ -146,7 +115,7 @@ fn midi_open_output(bridge: State<Bridge>, id: String) -> Result<(), String> {
 #[tauri::command]
 fn midi_close_output(bridge: State<Bridge>, id: String) {
     let mut outputs = bridge.outputs.0.lock().unwrap();
-    outputs.queue.retain(|Reverse(entry)| entry.2 != id);
+    outputs.scheduler.clear(&id);
     if let Some(connection) = outputs.open.remove(&id) {
         connection.close();
     }
@@ -159,35 +128,22 @@ fn midi_send(bridge: State<Bridge>, messages: Vec<OutMessage>, sent_ms: f64) -> 
     let mut outputs = lock.lock().unwrap();
     let now = Instant::now();
     let now_ms = epoch_ms();
-    outputs.stats.ipc.add(((now_ms - sent_ms).max(0.0) * 1000.0) as u64);
-    let mut failure = None;
-    for message in messages {
-        if message.clear {
-            outputs.queue.retain(|Reverse(entry)| entry.2 != message.id);
-        } else if message.at_ms.map_or(true, |at_ms| at_ms <= now_ms) {
-            let sent = match outputs.open.get_mut(&message.id) {
-                Some(connection) => connection.send(&message.bytes).map_err(err),
-                None => Err("MIDI output is not open".to_string()),
-            };
-            if let Err(error) = sent {
-                failure.get_or_insert(error);
-            }
-        } else {
-            let delay_ms = message.at_ms.unwrap_or(now_ms) - now_ms;
-            let at = now + Duration::from_secs_f64(delay_ms / 1000.0);
-            let sequence = outputs.next;
-            outputs.next += 1;
-            outputs.queue.push(Reverse((at, sequence, message.id, message.bytes)));
-        }
-    }
+    outputs
+        .scheduler
+        .add_ipc(((now_ms - sent_ms).max(0.0) * 1000.0) as u64);
+    let result = {
+        let Outputs { open, scheduler } = &mut *outputs;
+        let mut sink = Connections(open);
+        scheduler.send_batch(messages, now, now_ms, &mut sink)
+    };
     wake.notify_one();
-    failure.map_or(Ok(()), Err)
+    result
 }
 
 /// Returns and resets the scheduler and IPC timing counters.
 #[tauri::command]
 fn midi_stats(bridge: State<Bridge>) -> Stats {
-    std::mem::take(&mut bridge.outputs.0.lock().unwrap().stats)
+    bridge.outputs.0.lock().unwrap().scheduler.take_stats()
 }
 
 fn run_scheduler(shared: SharedOutputs) {
@@ -195,14 +151,12 @@ fn run_scheduler(shared: SharedOutputs) {
     let mut outputs = lock.lock().unwrap();
     loop {
         let now = Instant::now();
-        match outputs.queue.peek().map(|Reverse(entry)| entry.0) {
+        match outputs.scheduler.next_deadline() {
             None => outputs = wake.wait(outputs).unwrap(),
             Some(at) if at <= now => {
-                let Reverse((at, _, id, bytes)) = outputs.queue.pop().unwrap();
-                if let Some(connection) = outputs.open.get_mut(&id) {
-                    let _ = connection.send(&bytes);
-                }
-                outputs.stats.scheduled.add(now.duration_since(at).as_micros() as u64);
+                let Outputs { open, scheduler } = &mut *outputs;
+                let mut sink = Connections(open);
+                scheduler.drain_due(now, &mut sink);
             }
             Some(at) => outputs = wake.wait_timeout(outputs, at - now).unwrap().0,
         }
