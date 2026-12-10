@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "identifier": "dev.local.ep133-studio-poc",
   "build": {
-    "devUrl": "http://127.0.0.1:5185"
+    "devUrl": "http://127.0.0.1:5185",
+    "frontendDist": "../../studio/dist",
+    "beforeBuildCommand": "pnpm --filter @ep133/studio build"
   },
   "app": {
     "withGlobalTauri": true,
@@ -14,7 +16,8 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["app"],
     "icon": ["icons/icon.png"]
   }
 }

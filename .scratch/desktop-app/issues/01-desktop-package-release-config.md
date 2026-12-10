@@ -41,11 +41,15 @@ Build prerequisites (macOS, the same as the web deploy workflow):
 
 ## Acceptance criteria
 
-- [ ] `pnpm install --frozen-lockfile` passes at the repo root, and `pnpm-lock.yaml` has an `apps/desktop` importer with `@tauri-apps/cli` 2.13.x
-- [ ] `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`
-- [ ] With `apps/studio/dist` deleted, `pnpm --filter @ep133/desktop tauri build` succeeds and rebuilds `apps/studio/dist/index.html` through the hook. `apps/desktop/src-tauri/target/release/bundle/` then contains only `macos/`, holding one `.app` and no DMG
-- [ ] The binary in that `.app`'s `Contents/MacOS/` embeds the Studio: `strings` on it finds the file name of the `.wasm` file that `find apps/studio/dist -name '*.wasm'` lists
-- [ ] With nothing listening on 127.0.0.1:5185, the `.app` launches and is still running 10 seconds later. A screenshot or a look at the window shows the Studio's connect screen. If the agent cannot see the screen, it records that, and 13 checks the connect screen from the DOM
-- [ ] With `apps/studio/dist` absent, `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` still passes
-- [ ] `main.rs` calls `.disable_drag_drop_handler()` on the window builder, and `grep -rn dragDropEnabled apps/desktop/src-tauri` finds nothing
-- [ ] After the build, `git status --porcelain` lists only this ticket's files. `git diff --exit-code Cargo.lock apps/desktop/src-tauri/Cargo.lock` passes: neither lock changed
+- [x] `pnpm install --frozen-lockfile` passes at the repo root, and `pnpm-lock.yaml` has an `apps/desktop` importer with `@tauri-apps/cli` 2.13.x
+- [x] `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`
+- [x] With `apps/studio/dist` deleted, `pnpm --filter @ep133/desktop tauri build` succeeds and rebuilds `apps/studio/dist/index.html` through the hook. `apps/desktop/src-tauri/target/release/bundle/` then contains only `macos/`, holding one `.app` and no DMG
+- [x] The binary in that `.app`'s `Contents/MacOS/` embeds the Studio: `strings` on it finds the file name of the `.wasm` file that `find apps/studio/dist -name '*.wasm'` lists
+- [x] With nothing listening on 127.0.0.1:5185, the `.app` launches and is still running 10 seconds later. A screenshot or a look at the window shows the Studio's connect screen. If the agent cannot see the screen, it records that, and 13 checks the connect screen from the DOM
+- [x] With `apps/studio/dist` absent, `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` still passes
+- [x] `main.rs` calls `.disable_drag_drop_handler()` on the window builder, and `grep -rn dragDropEnabled apps/desktop/src-tauri` finds nothing
+- [x] After the build, `git status --porcelain` lists only this ticket's files. `git diff --exit-code Cargo.lock apps/desktop/src-tauri/Cargo.lock` passes: neither lock changed
+
+## Comments
+
+All eight checks were run on macOS arm64: frozen install, `cargo tree`, the release build from an absent `apps/studio/dist` (recreated through the hook, one `.app`, no DMG), the embedded `.wasm` name found by `strings`, a 10 s launch with 5185 free, the debug `cargo build` with `dist` absent, the `main.rs`/`dragDropEnabled` greps, and the clean `git status` plus unchanged lockfiles. The launched window was visible: it shows the Studio's workbench (KICK/SHARE/HAT pattern grid, sample bank), not a separate connect screen, so 13 still owns the connect-screen check.

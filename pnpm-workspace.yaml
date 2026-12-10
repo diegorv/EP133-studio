@@ -1,5 +1,6 @@
 packages:
   - "apps/site"
   - "apps/studio"
+  - "apps/desktop"
   - "apps/mcp-relay"
   - "packages/*"

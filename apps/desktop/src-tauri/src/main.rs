@@ -233,6 +233,7 @@ fn main() {
                 .title("EP-133 Studio (Tauri POC)")
                 .inner_size(1440.0, 900.0)
                 .initialization_script(include_str!("../polyfill.js"))
+                .disable_drag_drop_handler()
                 .build()?;
             Ok(())
         })
