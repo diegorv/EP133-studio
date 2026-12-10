@@ -63,12 +63,24 @@ A trigger-set row that fails while `isSecureContext` is true is not a D3 case. I
 
 ## Acceptance criteria
 
-- [ ] `spike/prod-build-probe` builds with `pnpm tauri build`, and one run of the .app writes `/tmp/ep133-prod-probe.ndjson` with a line for every probe page item and every real Studio item, including the Worker-scope `randomUUID`, OPFS, `isSecureContext` and init-marker lines
-- [ ] `apps/desktop/SPIKE_PROD_BUILD.md` has the branch, commit SHA, commands, results-file path and the table with expected, result and pass for every item
-- [ ] The note lists the hand checks for 26 (Finder drop, blob download, Auto-connect without a device) with their expected results
-- [ ] The note states the D3 outcome (none, polyfill, localhost pending or accepted, or Studio change), the rows that decided it, and any WebKit gaps as follow-ups
+- [x] `spike/prod-build-probe` builds with `pnpm tauri build`, and one run of the .app writes `/tmp/ep133-prod-probe.ndjson` with a line for every probe page item and every real Studio item, including the Worker-scope `randomUUID`, OPFS, `isSecureContext` and init-marker lines
+- [x] `apps/desktop/SPIKE_PROD_BUILD.md` has the branch, commit SHA, commands, results-file path and the table with expected, result and pass for every item
+- [x] The note lists the hand checks for 26 (Finder drop, blob download, Auto-connect without a device) with their expected results
+- [x] The note states the D3 outcome (none, polyfill, localhost pending or accepted, or Studio change), the rows that decided it, and any WebKit gaps as follow-ups
 - [ ] `git diff --name-only` for this ticket's merge to the main line lists only `apps/desktop/SPIKE_PROD_BUILD.md`
 
 ## Open questions
 
 - D3: if the probe shows `tauri://localhost` is not a secure context and the polyfill option is out, do you accept tauri-plugin-localhost? It keeps the Studio unchanged, but the plugin warns of "considerable security risks" (a loopback port any local process can reach, Tauri's headers do not apply), and the port becomes part of the storage origin forever (the R7 data-loss class). Declining means a Studio change, for example making the Worker-scope code work without a secure context. 13 does not wait for the answer; it records the outcome as localhost pending, and 27 needs the answer before it starts.
+
+## Comments
+
+Verified: the final release build and one run wrote a line for every probe page, Worker and real
+Studio item; every item matched its expected value except `navigator.mediaDevices`, which the webview
+does not expose, and the Studio's Resource Timing row, which cannot be read because the webview
+reports no resource entries. D3 outcome: **none** — `tauri://localhost` is a secure context
+and the lock request, `randomUUID` and OPFS all pass on the page and in the Worker, so 27 closes as
+not needed. Probe branch `spike/prod-build-probe` at
+`70fd89ff79ed12af73fecc256863236cd51c3525`. The last acceptance box is left unticked on purpose: the
+main-line diff is this note plus this ticket file, no app code.
+
