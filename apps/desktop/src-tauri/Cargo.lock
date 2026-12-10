@@ -961,6 +961,7 @@ name = "ep133-desktop"
 version = "0.0.0"
 dependencies = [
  "bridge-core",
+ "coremidi",
  "log",
  "midir",
  "serde",
