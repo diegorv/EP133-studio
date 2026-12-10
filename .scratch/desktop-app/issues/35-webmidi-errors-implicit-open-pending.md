@@ -1,6 +1,6 @@
 # 35: Web MIDI conformance: DOMExceptions, implicit open on send, pending state
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 4 · **Plan refs:** Phase 2, Phase 5 (5a), D4
 
@@ -40,16 +40,22 @@ Out of scope: reopening a returning port (49); per-port send-failure reporting a
 
 ## Acceptance criteria
 
-- [ ] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/` with 15's shared fakes (an invoke that can hold a call unresolved or reject it, the fake port source, `log`). Each item below is at least one named vitest test. Each error assertion checks `instanceof DOMException`, `name` and `message`.
-- [ ] Bridge failure: with `ports.sync` rejecting with `"CoreMIDI: client creation failed"`, `requestMIDIAccess()` and `requestMIDIAccess({ sysex: true })` each reject with `InvalidStateError` and that message, never `NotAllowedError`.
-- [ ] Open failure: with `midi_open_output` rejecting with `"MIDI output not found"`, `open()` rejects with `NotAllowedError` and that message. With two waiting `open()` calls on different accesses, both reject that way. The same holds for `midi_open_input`. Setting `onmidimessage` while the open fails still throws nothing and leaves no unhandled rejection.
-- [ ] Disconnected send: a `send()` on a port the list marked disconnected throws `InvalidStateError` and invokes neither `midi_open_output` nor `midi_send`.
-- [ ] Implicit open keeps order: outputs A (closed) and B (open). `A.send(a1)`, `B.send(b1)`, `A.send(a2)` invoke `midi_open_output` for A once and no `midi_send` while the open is held. Once it resolves, the next `midi_send` carries `a1, b1, a2` in that order, A's `connection` is `"open"`, and closing A invokes `midi_close_output`.
-- [ ] Implicit open fails: with A's open rejected, no `midi_send` carries A's messages, B's messages go out in order, the log has exactly one line `output open failed id=<A's id>: <message>`, A stays `"closed"`, and the next `A.send()` invokes `midi_open_output` again.
-- [ ] Pending: an open output and an open input on an access, then a list without them. Each goes to `state` `"disconnected"` and `connection` `"pending"`, and the `statechange` on the port and on the access already sees both values. `send()` throws `InvalidStateError`. `open()` resolves with the same object and invokes nothing. No close command is invoked. A closed object for the same id on another access stays `"closed"`.
-- [ ] Pending close: `close()` on the pending output sets `"closed"` and invokes `midi_close_output` once when it was the last reference, and not when another access still holds the id open or pending.
-- [ ] Pending return: when the list shows the port again, each pending object is `"closed"` with `state` `"connected"` by the time its `statechange` fires, `midi_close_output` and `midi_close_input` are each invoked once for the id, and a later `send()` invokes `midi_open_output` again.
-- [ ] Open while disconnected: `open()` on a closed, disconnected output resolves with the object, invokes nothing, and leaves `connection` `"pending"`. When the port returns it goes to `"closed"` and no close command is invoked.
-- [ ] 15's and 28's tests still pass. Only tests that pinned the old behaviour change, and each such change follows a rule in this ticket (for example `open()` on a disconnected port no longer invokes). No assertion is dropped or loosened otherwise.
-- [ ] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass, and 15's side-effect `grep` still prints nothing.
-- [ ] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+- [x] Tests are written first and seen failing, in `apps/desktop/src/webmidi/__tests__/` with 15's shared fakes (an invoke that can hold a call unresolved or reject it, the fake port source, `log`). Each item below is at least one named vitest test. Each error assertion checks `instanceof DOMException`, `name` and `message`.
+- [x] Bridge failure: with `ports.sync` rejecting with `"CoreMIDI: client creation failed"`, `requestMIDIAccess()` and `requestMIDIAccess({ sysex: true })` each reject with `InvalidStateError` and that message, never `NotAllowedError`.
+- [x] Open failure: with `midi_open_output` rejecting with `"MIDI output not found"`, `open()` rejects with `NotAllowedError` and that message. With two waiting `open()` calls on different accesses, both reject that way. The same holds for `midi_open_input`. Setting `onmidimessage` while the open fails still throws nothing and leaves no unhandled rejection.
+- [x] Disconnected send: a `send()` on a port the list marked disconnected throws `InvalidStateError` and invokes neither `midi_open_output` nor `midi_send`.
+- [x] Implicit open keeps order: outputs A (closed) and B (open). `A.send(a1)`, `B.send(b1)`, `A.send(a2)` invoke `midi_open_output` for A once and no `midi_send` while the open is held. Once it resolves, the next `midi_send` carries `a1, b1, a2` in that order, A's `connection` is `"open"`, and closing A invokes `midi_close_output`.
+- [x] Implicit open fails: with A's open rejected, no `midi_send` carries A's messages, B's messages go out in order, the log has exactly one line `output open failed id=<A's id>: <message>`, A stays `"closed"`, and the next `A.send()` invokes `midi_open_output` again.
+- [x] Pending: an open output and an open input on an access, then a list without them. Each goes to `state` `"disconnected"` and `connection` `"pending"`, and the `statechange` on the port and on the access already sees both values. `send()` throws `InvalidStateError`. `open()` resolves with the same object and invokes nothing. No close command is invoked. A closed object for the same id on another access stays `"closed"`.
+- [x] Pending close: `close()` on the pending output sets `"closed"` and invokes `midi_close_output` once when it was the last reference, and not when another access still holds the id open or pending.
+- [x] Pending return: when the list shows the port again, each pending object is `"closed"` with `state` `"connected"` by the time its `statechange` fires, `midi_close_output` and `midi_close_input` are each invoked once for the id, and a later `send()` invokes `midi_open_output` again.
+- [x] Open while disconnected: `open()` on a closed, disconnected output resolves with the object, invokes nothing, and leaves `connection` `"pending"`. When the port returns it goes to `"closed"` and no close command is invoked.
+- [x] 15's and 28's tests still pass. Only tests that pinned the old behaviour change, and each such change follows a rule in this ticket (for example `open()` on a disconnected port no longer invokes). No assertion is dropped or loosened otherwise.
+- [x] From the repo root, `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass, and 15's side-effect `grep` still prints nothing.
+- [x] `git diff --stat main` shows no change under `apps/desktop/src-tauri/` or `apps/studio/`.
+
+## Comments
+
+Verified locally: 51 Vitest tests (34 existing plus 17 new, two existing adjusted for the new DOMException names) pass three runs in a row, the desktop typecheck passes, 15's side-effect grep prints nothing, and only `apps/desktop/src/webmidi/` changed. Weak spot a (stale open promise) failed before the fix; b (reopen racing a pending close) passed at once and was shown to be meaningful by removing the close wait, which made both b tests fail; c (rejected close) passed at once, so its test only pins the existing behaviour.
+
+`main` advanced by ticket 23 while this branch sat at 3805804, so `git diff --stat main` also lists those main-side `src-tauri` changes in reverse; `git diff --stat HEAD -- apps/desktop/src-tauri apps/studio pnpm-lock.yaml package.json .github` is empty.

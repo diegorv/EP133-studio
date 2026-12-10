@@ -222,8 +222,13 @@ describe("two accesses over one native connection", () => {
     expect(h.fakeInvoke.callsFor("midi_open_output")).toHaveLength(1);
     h.fakeInvoke.rejectNext(failure);
 
-    await expect(first).rejects.toBe(failure);
-    await expect(second).rejects.toBe(failure);
+    const firstRejection = await first.catch((error: unknown) => error);
+    const secondRejection = await second.catch((error: unknown) => error);
+    for (const rejection of [firstRejection, secondRejection]) {
+      expect(rejection).toBeInstanceOf(DOMException);
+      expect((rejection as DOMException).name).toBe("NotAllowedError");
+      expect((rejection as DOMException).message).toBe("open failed");
+    }
     expect(aOutput.connection).toBe("closed");
     expect(bOutput.connection).toBe("closed");
     expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
