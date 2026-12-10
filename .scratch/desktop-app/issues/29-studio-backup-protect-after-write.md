@@ -1,6 +1,6 @@
 # 29: 5c: protect a backup only after its file is written
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 3 · **Plan refs:** Phase 5, D1, D6, R10, R9
 
@@ -141,18 +141,18 @@ No comment or test may mention Tauri or the desktop app (D1).
 
 ## Acceptance criteria
 
-- [ ] The commit message names the option chosen in 16's ADR. The code has the "Every option" part and only that option's section.
-- [ ] The transport tests listed for the chosen option fail before the change and pass after. Together they show:
+- [x] The commit message names the option chosen in 16's ADR. The code has the "Every option" part and only that option's section.
+- [x] The transport tests listed for the chosen option fail before the change and pass after. Together they show:
   - protect runs only after `close` resolved (a, b) or after the anchor click (c);
   - protect never runs after a failed, cancelled or never-started write.
-- [ ] (a) The picker is called synchronously from `command("backup")`, before `captureBackup`. A cancelled picker never calls `captureBackup`. A Cancel during the capture creates no writable. A Cancel during the write calls `abort` and not `close`.
-- [ ] (a) A capture failure ends in `failed` with the capture's message and no `exportFailed` toast, with and without the picker. The step 7 cases in `download.test.ts` pass, and 08's existing cases there pass unchanged.
+- [x] (a) The picker is called synchronously from `command("backup")`, before `captureBackup`. A cancelled picker never calls `captureBackup`. A Cancel during the capture creates no writable. A Cancel during the write calls `abort` and not `close`.
+- [x] (a) A capture failure ends in `failed` with the capture's message and no `exportFailed` toast, with and without the picker. The step 7 cases in `download.test.ts` pass, and 08's existing cases there pass unchanged.
 - [ ] (b) `save_backup` calls the picker synchronously. A cancelled or failed save keeps the capture for a retry.
-- [ ] A protect failure after a good write ends in `unverified` and the `backupUnverified` toast, not `failed`.
-- [ ] The new `device-store.test.ts` test passes, and the existing backup test there passes unchanged.
-- [ ] `backupUnverified`, plus `backupNotSaved` (a) or `backupCaptured` and `device.saveBackup` (b), exist in both locales. The i18n parity test passes.
-- [ ] `git diff HEAD~1 --stat` shows no change to `apps/studio/src/api/http-transport.ts`.
-- [ ] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
+- [x] A protect failure after a good write ends in `unverified` and the `backupUnverified` toast, not `failed`.
+- [x] The new `device-store.test.ts` test passes, and the existing backup test there passes unchanged.
+- [x] `backupUnverified`, plus `backupNotSaved` (a) or `backupCaptured` and `device.saveBackup` (b), exist in both locales. The i18n parity test passes.
+- [x] `git diff HEAD~1 --stat` shows no change to `apps/studio/src/api/http-transport.ts`.
+- [x] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
 
 ## Open questions
 
@@ -164,3 +164,35 @@ No comment or test may mention Tauri or the desktop app (D1).
 - **Timestamp mismatch (a).** The picker's suggested name uses the click time. The folder inside the zip and the manifest's `created` use the capture's start, seconds or minutes later.
   - Default: accept the mismatch.
   - Alternative: add `created` to the `capture-backup` job (`Job` in `messages.ts`, `worker.ts`, the `captureBackup` signatures in `capture-backup.ts`, `browser-transport.ts` and `HardwareDeviceTransport`) so all three names match.
+
+## Comments
+
+Implemented as option (a), "picker first", from `docs/adr/0001-backup-save-flow.md`: `feat(studio): save backups through the picker before the capture (option a)`, plus a separate bookkeeping commit for this file.
+
+### Choices
+
+- Every option: a failed protect emits `unverified` with the file's `downloaded`/`copied` counts; a failed picker, write or close emits `not-saved`. Both stages stop `backupBusy`, turn the panel red, and have `backupUnverified`/`backupNotSaved` in both catalogs.
+- Where the ADR and the ticket differ, the ADR won. The picker path of `saveAsset` already checked `signal?.aborted` after `produce` settles, so only the no-picker fallback needed that check, not "both paths" as the ticket words it. The picker path is unchanged.
+- `cancel_backup` now aborts one `AbortController` per backup and the `backupCancelled` flag is gone. A Cancel during protect still suppresses the final event, as the flag did.
+- `api/http-transport.ts` and the Worker jobs are unchanged.
+- `startBackup` in the device store changed, overriding the ticket's "no change to `startBackup`" (review finding). That rule kept the click-to-picker path free of `await`, and the change keeps it free. The store used to set `backupBusy` and the `starting` stage only after `await command("backup")`. The picker now runs inside that call, so when `showSaveFilePicker` returns an already-rejected promise (`SecurityError`/`NotAllowedError` with no user activation, a cross-origin iframe or a picker already open; also an immediate `AbortError`), the final `cancelled`/`not-saved` event reached the store first and the late `set` overwrote it. The button stayed on "Backing up…" until a reload, and Cancel answered "no backup running". Now `startBackup` sets `backupBusy: true` and the `starting` stage synchronously before calling the command, and the `catch` restores the previous `backupBusy`/`backup` when the command throws (no hardware). When the store is already busy it leaves state alone, so a "backup already running" answer can't overwrite the running backup's progress. After the command it adds the answer's `message` only while the stage is still `starting`.
+- New tests: a store-level test in `browser-studio-transport.test.ts` wires the real browser transport to the real store (`setStudioTransport`, events bridged through `realtimeBus.emitServerEvent`) with a picker that rejects at once with `AbortError` and with `SecurityError`; it asserts `backupBusy` ends false and the stage is the final event's (`cancelled`/`not-saved`). It failed before the fix with `backupBusy` still true. Two tests in `device-store.test.ts` cover a rejected command clearing the busy state and an "already running" answer leaving the running backup's state untouched. The rejected-command test fails when the `catch` restore is removed, and the already-running test fails when the already-busy guard is removed (both mutations restored).
+
+### Open questions
+
+- Cancel does not stop the device read: accepted (Default).
+- Two toasts for a failed write: accepted (Default). The helper toasts `saveFailed` with the reason and the store adds `backupNotSaved`.
+- Timestamp mismatch: accepted (Default). The picker's suggestion is the click time; the zip's root and manifest `created` are the capture's start.
+
+### Mutation results
+
+Every new test was run before the change and failed for the expected reason: the missing `backup-filename` module, `failed`/`saved` instead of `cancelled`, `backupBusy` still true, the picker never called, `done` instead of `not-saved`/`unverified`. Four new tests already passed on the old code because they pin existing behaviour: the fallback anchor-before-protect order, the fallback capture failure, the fallback Cancel during capture, and the picker capture failure. They were mutated to prove they can fail: skipping the fallback download fails the order test; removing the fallback signal check fails the Cancel test and the step 7 resolve case; removing the picker signal check fails the capture-failure test. All mutations were restored before the final run.
+
+### Reasoned but not tested
+
+- Cancel during the picker: `cancel_backup` aborts and emits `cancelled`; if the picker still resolves, the capture runs, then the helper sees the signal and writes nothing. The end of the device read is already accepted.
+- A second `backup` while one runs: `backupStatus.running` returns "backup already running" before any picker call.
+- Session ending during capture: `clearDeviceCaches` drops the status; the capture rejects, the transport aborts and emits `failed`.
+- Session ending during write: the write can still finish, then protect's `enqueueHardware` throws "Disconnected from the EP-133." and the event is `unverified`.
+- Cancel during protect: protect finishes, the signal check suppresses `done`, and only `cancel_backup`'s `cancelled` remains, as before.
+- A write rejection racing a Cancel: the helper returns `failed` and the transport emits `not-saved` after `cancelled`; not pinned.
