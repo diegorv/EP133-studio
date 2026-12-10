@@ -57,10 +57,14 @@ Commands, from the repo root after `pnpm install`:
 
 ## Acceptance criteria
 
-- [ ] `worker-trace.test.ts` shows the trace is silent before `setEnabled(true)`, posts a `[worker]` log line after it, and is silent again after `setEnabled(false)`
-- [ ] A `browser-transport.test.ts` case shows `{ type: "debug", enabled: false }` as the first message posted to the Worker, before the first `run`; other cases show `enabled: true` with a stubbed sink and with MODE `development`
-- [ ] A `browser-transport.test.ts` case shows a Worker `log` line reaching a fake host sink
-- [ ] `grep -rn "isDebugLogEnabled\|debugLogEnabled" apps/studio/src/api/ep133` prints nothing, and `grep -rn "debugLogEnabled" apps/studio/src` prints nothing
+- [x] `worker-trace.test.ts` shows the trace is silent before `setEnabled(true)`, posts a `[worker]` log line after it, and is silent again after `setEnabled(false)`
+- [x] A `browser-transport.test.ts` case shows `{ type: "debug", enabled: false }` as the first message posted to the Worker, before the first `run`; other cases show `enabled: true` with a stubbed sink and with MODE `development`
+- [x] A `browser-transport.test.ts` case shows a Worker `log` line reaching a fake host sink
+- [x] `grep -rn "isDebugLogEnabled\|debugLogEnabled" apps/studio/src/api/ep133` prints nothing, and `grep -rn "debugLogEnabled" apps/studio/src` prints nothing
 - [ ] Manual check, in Chrome with `pnpm dev:studio` (from the repo root): connect the EP-133, run a sample-library refresh, and `apps/studio/logs/ep133-debug.log` gets `[worker]` lines, including `->` and `<-` file-protocol lines
-- [ ] One commit, with the tests in it. `git show --stat HEAD` lists only files under `apps/studio/`, and `git show HEAD | grep -i tauri` prints nothing
-- [ ] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass
+- [x] One commit, with the tests in it. `git show --stat HEAD` lists only files under `apps/studio/`, and `git show HEAD | grep -i tauri` prints nothing
+- [x] `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass
+
+## Comments
+
+Verified by automated tests: the trace switch and both connection cases (off by default, on with a sink or in development mode), including the first-message order, plus a Worker log line reaching a fake sink. `worker.ts` cannot be imported under Vitest, so its three `isDebugLogEnabled()` call sites, the new `debug` branch and the silent-until-told default were checked by reading the diff; the manual dev-mode check with a device waits for the repo owner.
