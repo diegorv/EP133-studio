@@ -1,10 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeviceIdentityPanel } from "@/components/device/DeviceIdentityPanel";
 import { MidiMonitorPanel } from "@/components/device/MidiMonitorPanel";
 import { PadBankSnapshotPanel } from "@/components/device/PadBankSnapshotPanel";
 import { SamplesBackupAliasesPanel } from "@/components/device/SamplesBackupAliasesPanel";
+import { studioToaster } from "@/components/ui/toast";
 import { useDeviceStore } from "@/stores/device-store";
 import { usePadsStore } from "@/stores/pads-store";
 import { realtimeBus } from "@/stores/realtime-bus";
@@ -239,5 +240,46 @@ describe("M5 device view components", () => {
         }),
       );
     });
+  });
+
+  it("opens the WAV picker inside the sample inspector's click", async () => {
+    const picker = vi.fn(() => new Promise<never>(() => {}));
+    vi.stubGlobal("showSaveFilePicker", picker);
+    render(<SamplesBackupAliasesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Read library" }));
+    await screen.findByText("custom snare");
+    fireEvent.click(screen.getByRole("button", { name: /custom snare/i }));
+    await screen.findByText("701 custom snare");
+
+    fireEvent.click(screen.getByRole("button", { name: "⬇ WAV" }));
+
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: "701_custom_snare.wav",
+      types: [{ accept: { "audio/wav": [".wav"] } }],
+    });
+  });
+
+  it("reads no sample when the WAV picker is cancelled", async () => {
+    const errorSpy = vi.spyOn(studioToaster, "error").mockImplementation(() => {});
+    render(<SamplesBackupAliasesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Read library" }));
+    await screen.findByText("custom snare");
+    fireEvent.click(screen.getByRole("button", { name: /custom snare/i }));
+    await screen.findByText("701 custom snare");
+    vi.stubGlobal(
+      "showSaveFilePicker",
+      vi.fn(async () => {
+        throw new DOMException("", "AbortError");
+      }),
+    );
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url) === "/api/sample.wav?slot=701").length;
+    const before = reads();
+
+    fireEvent.click(screen.getByRole("button", { name: "⬇ WAV" }));
+    await act(async () => {});
+
+    expect(reads()).toBe(before);
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });
