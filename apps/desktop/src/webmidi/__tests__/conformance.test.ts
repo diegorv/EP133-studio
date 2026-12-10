@@ -731,3 +731,154 @@ describe("a port that disappears while its native open is in flight", () => {
     expect(input.connection).toBe("open");
   });
 });
+
+describe("opens in flight for several ids", () => {
+  const threeOutputs: PortList = {
+    inputs: [],
+    outputs: [
+      { id: "A", name: "A" },
+      { id: "B", name: "B" },
+      { id: "C", name: "C" },
+    ],
+  };
+
+  const resolveHeldFor = (h: ReturnType<typeof harness>, command: string, id?: string) => {
+    const index = h.fakeInvoke.pending.findIndex(
+      (entry) => entry.call.command === command && (id === undefined || entry.call.args?.id === id),
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    h.fakeInvoke.pending.splice(index, 1)[0]!.resolve(undefined);
+  };
+
+  // A midi_send in flight keeps the pump busy, so it collects the gates of A and B
+  // together when it takes the next batch.
+  it.each([
+    { first: "A", second: "B" },
+    { first: "B", second: "A" },
+  ])(
+    "sends nothing until both opens are done when $first resolves before $second",
+    async ({ first, second }) => {
+      const h = harness({ initial: threeOutputs });
+      const { requestMIDIAccess } = createWebMidi(h.deps);
+      const access = await requestMIDIAccess();
+      const a = access.outputs.get("A")!;
+      const b = access.outputs.get("B")!;
+      const c = access.outputs.get("C")!;
+      await c.open();
+      h.fakeInvoke.hold();
+
+      c.send([0xc1]);
+      a.send([0xa1]);
+      b.send([0xb1]);
+      await flushMicrotasks();
+      expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(1);
+      resolveHeldFor(h, "midi_send");
+      await flushMicrotasks(12);
+      expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(1);
+      expect(h.fakeInvoke.pending.map((entry) => entry.call.command)).toEqual([
+        "midi_open_output",
+        "midi_open_output",
+      ]);
+
+      resolveHeldFor(h, "midi_open_output", first);
+      await flushMicrotasks(12);
+      expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(1);
+
+      resolveHeldFor(h, "midi_open_output", second);
+      await flushMicrotasks(12);
+      const sends = h.fakeInvoke.callsFor("midi_send");
+      expect(sends).toHaveLength(2);
+      expect(messagesOf(sends[1]!)).toEqual([
+        { id: "A", bytes: [0xa1], atMs: null },
+        { id: "B", bytes: [0xb1], atMs: null },
+      ]);
+    },
+  );
+});
+
+describe("a pending output shared by two accesses when its port returns", () => {
+  const closesAndOpens = (h: ReturnType<typeof harness>) => ({
+    opens: callsForId(h, "midi_open_output", "out1").length,
+    closes: callsForId(h, "midi_close_output", "out1").length,
+  });
+
+  it("invokes the close once and lets one send reopen for both", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const x = await requestMIDIAccess();
+    const y = await requestMIDIAccess();
+    const xOutput = x.outputs.get("out1")!;
+    const yOutput = y.outputs.get("out1")!;
+    await xOutput.open();
+    await yOutput.open();
+    h.portSource.apply(empty);
+    expect(xOutput.connection).toBe("pending");
+    expect(yOutput.connection).toBe("pending");
+
+    h.portSource.apply(twoPorts);
+    xOutput.send([0x01]);
+    await flushMicrotasks(12);
+
+    expect(xOutput.connection).toBe("open");
+    expect(yOutput.connection).toBe("closed");
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+
+    // Y was settled by the return, so closing it again must not take X's reference.
+    await yOutput.close();
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+
+    yOutput.send([0x02]);
+    await flushMicrotasks(12);
+
+    expect(yOutput.connection).toBe("open");
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "out1", bytes: [0x01], atMs: null },
+      { id: "out1", bytes: [0x02], atMs: null },
+    ]);
+
+    await xOutput.close();
+    expect(closesAndOpens(h).closes).toBe(1);
+    await yOutput.close();
+    expect(closesAndOpens(h).closes).toBe(2);
+  });
+
+  it("keeps the reference of an access that opened the port after the return", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const x = await requestMIDIAccess();
+    const y = await requestMIDIAccess();
+    const xOutput = x.outputs.get("out1")!;
+    const yOutput = y.outputs.get("out1")!;
+    await xOutput.open();
+    h.portSource.apply(empty);
+    expect(xOutput.connection).toBe("pending");
+
+    h.fakeInvoke.hold("midi_close_output");
+    h.portSource.apply(twoPorts);
+    const reopening = yOutput.open();
+    await flushMicrotasks();
+    expect(xOutput.connection).toBe("closed");
+    expect(closesAndOpens(h)).toEqual({ opens: 1, closes: 1 });
+
+    h.fakeInvoke.release();
+    h.fakeInvoke.resolveNext();
+    await expect(reopening).resolves.toBe(yOutput);
+    await flushMicrotasks(12);
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+
+    // X was settled by the return, so closing it again must not take Y's reference.
+    await xOutput.close();
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+
+    xOutput.send([0x03]);
+    await flushMicrotasks(12);
+    expect(xOutput.connection).toBe("open");
+    expect(closesAndOpens(h)).toEqual({ opens: 2, closes: 1 });
+
+    await yOutput.close();
+    expect(closesAndOpens(h).closes).toBe(1);
+    await xOutput.close();
+    expect(closesAndOpens(h).closes).toBe(2);
+  });
+});
