@@ -14,7 +14,7 @@
    1. `hw.captureBackup([], onProgress)`, which takes minutes. `captureBackup` in `apps/studio/src/api/ep133/capture-backup.ts` makes the name `EP-133-backup-<ISO time>.zip` when the capture starts, where the time is `new Date().toISOString()` with `:` and `.` replaced by `-`. The same root names the folder inside the zip and the `created` field in `manifest.json`.
    2. `downloadBlob(...)`, an `<a download>` click that gives no success or failure signal. It is skipped when there is no `document`, and when the backup was cancelled during the capture.
    3. `hw.protectSavedBackup(cap.token, ...)`, in the same task and with no check that a file was written. On a complete capture it is skipped only by that same cancel, which returns from the task between the capture and the download.
-3. `protectSavedBackup` is the Worker's `protect-backup` job in `apps/studio/src/api/ep133/worker.ts`. It re-reads the live device and compares it with the captured checksums. It fails if the device changed, or if the Worker no longer holds the capture: a new capture clears it, and the page's `cancel` message, sent when the device session ends, clears it too. The backup's own Cancel (`cancel_backup`) only sets a flag in the transport and emits `cancelled`; it does not reach the Worker, so the capture keeps running to the end and the result is dropped.
+3. `protectSavedBackup` is the Worker's `protect-backup` job in `apps/studio/src/api/ep133/worker.ts`. It re-reads the live device and compares it with the captured checksums. It fails if the device changed, or if the Worker no longer holds the capture: a new capture clears it, and the end of the device session drops it: `BrowserTransport.disconnect()` terminates the Worker. (`worker.ts` also clears it on a `{ type: "cancel" }` page message, but no page code sends one today.) The backup's own Cancel (`cancel_backup`) only sets a flag in the transport and emits `cancelled`; it does not reach the Worker, so the capture keeps running to the end and the result is dropped.
 
 The stage ends at `done` and the toast says "Device backup complete." even if no file was written. In the desktop app the `<a download>` fallback saves silently to `~/Downloads` (`POC_REPORT.md`). In Chrome the browser decides where it goes, also with no write signal.
 
@@ -75,7 +75,7 @@ What the helper does today, and what 29 still has to add:
 
 ## Desktop app
 
-The flow applies to the desktop app unchanged: D1 says the Studio does not know which host runs it, so there is one flow, one helper and one set of stages and toasts. Only the disk behaviour differs. The desktop shim supplies `showSaveFilePicker` with `dialog.save()` at pick time and `fs.writeFile()` at `close()`; it touches the disk only at write time. A cancelled or failed capture there leaves the disk untouched, so the 0-byte and overwrite cost is Chrome's only.
+The flow applies to the desktop app unchanged: D1 says the Studio does not know which host runs it, so there is one flow, one helper and one set of stages and toasts. Only the disk behaviour differs. Ticket 45 specifies a desktop shim that supplies `showSaveFilePicker` with `dialog.save()` at pick time and `fs.writeFile()` at `close()`, so it will touch the disk only at write time. With that shim, a cancelled or failed capture leaves the disk untouched, so the 0-byte and overwrite cost is Chrome's only.
 
 ## Reopen condition
 
