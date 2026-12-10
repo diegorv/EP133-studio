@@ -31,8 +31,8 @@ pub struct Lateness {
 
 impl Lateness {
     pub fn add(&mut self, late_us: u64) {
-        self.count += 1;
-        self.total_us += late_us;
+        self.count = self.count.saturating_add(1);
+        self.total_us = self.total_us.saturating_add(late_us);
         self.max_us = self.max_us.max(late_us);
     }
 }
@@ -149,15 +149,21 @@ impl Scheduler {
                     failure.get_or_insert(error);
                 }
             } else {
-                let at = deadline(message.at_ms.unwrap_or(now_ms), now_ms, now)?;
-                let sequence = self.next;
-                self.next += 1;
-                self.queue.push(Reverse(Entry {
-                    deadline: at,
-                    sequence,
-                    id: message.id,
-                    bytes: message.bytes,
-                }));
+                match deadline(message.at_ms.unwrap_or(now_ms), now_ms, now) {
+                    Ok(at) => {
+                        let sequence = self.next;
+                        self.next += 1;
+                        self.queue.push(Reverse(Entry {
+                            deadline: at,
+                            sequence,
+                            id: message.id,
+                            bytes: message.bytes,
+                        }));
+                    }
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                    }
+                }
             }
         }
         failure.map_or(Ok(()), Err)
@@ -290,6 +296,62 @@ mod tests {
             scheduler.next_deadline(),
             Some(base + Duration::from_millis(100))
         );
+    }
+
+    #[test]
+    fn deadline_rejects_values_it_cannot_represent() {
+        let base = Instant::now();
+        for at_ms in [1e308, NOW_MS + 1e22, f64::NAN, f64::INFINITY] {
+            assert!(deadline(at_ms, NOW_MS, base).is_err(), "at_ms = {at_ms}");
+        }
+    }
+
+    #[test]
+    fn a_bad_timestamp_skips_only_its_own_message() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        let batch = vec![
+            msg("a", 0x01, None),
+            msg("b", 0x02, Some(1e308)),
+            msg("c", 0x03, None),
+            msg("d", 0x04, Some(NOW_MS + 50.0)),
+        ];
+
+        let error = scheduler
+            .send_batch(batch, base, NOW_MS, &mut sink)
+            .unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("c".to_string(), vec![0x03])]
+        );
+        assert_eq!(
+            scheduler.next_deadline(),
+            Some(base + Duration::from_millis(50))
+        );
+
+        scheduler
+            .send_batch(vec![msg("a", 0x05, None)], base, NOW_MS, &mut sink)
+            .unwrap();
+        assert_eq!(
+            sink.sent,
+            vec![
+                ("a".to_string(), vec![0x01]),
+                ("c".to_string(), vec![0x03]),
+                ("a".to_string(), vec![0x05]),
+            ]
+        );
+    }
+
+    #[test]
+    fn lateness_saturates_instead_of_overflowing() {
+        let mut lateness = Lateness::default();
+        lateness.add(u64::MAX);
+        lateness.add(1);
+        assert_eq!(lateness.count, 2);
+        assert_eq!(lateness.total_us, u64::MAX);
+        assert_eq!(lateness.max_us, u64::MAX);
     }
 
     #[test]
