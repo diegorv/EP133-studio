@@ -449,7 +449,7 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   [Web MIDI spec](https://webaudio.github.io/web-midi-api/):
   - `NotAllowedError` for a refused SysEx request, and for SysEx sent through an access that did not
     ask for it;
-  - `InvalidStateError` for a disconnected port.
+  - `InvalidStateError` from `send()` on a disconnected port.
   - The rest of the mapping, from the same spec:
     - `open()` on a disconnected port does not reject; the port's `connection` goes to `"pending"`;
     - `open()` on a port that is unavailable, because another program holds it, rejects with
@@ -692,9 +692,8 @@ is the real check.
 Commands without `async` run on the main thread, which they share with WKWebView and the CoreMIDI
 notifications ([Calling Rust](https://v2.tauri.app/develop/calling-rust/)). For a synchronous
 command, step 6 (arrival of `midi_send`) and step 7 (command start) are the same main-thread moment,
-because Tauri dispatches the command in the URL-scheme callback (`ipc/protocol.rs`), which is
-(unverified) unless you cite the 2.13.0 source. `#[tauri::command(async)]` moves the execution after
-that hop, not the hop itself. Steps 3–5 are taken from `performance.now()`, which is coarsened to
+because Tauri dispatches the command in the URL-scheme callback (`ipc/protocol.rs`, unverified).
+`#[tauri::command(async)]` moves the execution after that hop, not the hop itself. Steps 3–5 are taken from `performance.now()`, which is coarsened to
 1 ms, so they need averaging over many pages. The Worker taps (steps 4 and 5) need a throwaway
 Studio patch outside `apps/desktop`, run against the dev server.
 
