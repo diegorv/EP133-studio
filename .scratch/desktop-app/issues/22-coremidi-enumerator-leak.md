@@ -1,6 +1,6 @@
 # 22: Stop leaking CoreMIDI clients when listing ports; count client creations
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** XS · **Wave:** 3 · **Plan refs:** D6, Phase 4, R3
 
@@ -54,9 +54,26 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` runs the new test: two calls create once, and a failed creation is not cached and the next call creates. The test creates no CoreMIDI client.
-- [ ] Manual 60 s idle run in `pnpm tauri dev` on the connect screen, with the temporary `eprintln!`. Before the change, the count climbs by about two a second. After it, the first port-list call creates the enumerator (count 2: one input, one output), and the count stays the same for the rest of the 60 s. Both runs are recorded in the PR, and the `eprintln!` is not committed.
-- [ ] `grep -rn "MidiInput::new\|MidiOutput::new" apps/desktop/src-tauri/src` matches only the two counting helpers.
-- [ ] No midir object is created in `main()`, `setup` or `.manage(...)`. In the manual run, the first "enumerator" creation line appears only after the page has loaded.
-- [ ] `midi_ports` keeps its name and JSON shape, ids are still midir's `port.id()` strings, and `git diff` shows no change to `apps/desktop/src-tauri/polyfill.js`.
-- [ ] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. The `Cargo.lock` diff only adds `log` to the root package's dependencies.
+- [x] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` runs the new test: two calls create once, and a failed creation is not cached and the next call creates. The test creates no CoreMIDI client.
+- [x] Manual 60 s idle run in `pnpm tauri dev` on the connect screen, with the temporary `eprintln!`. Before the change, the count climbs by about two a second. After it, the first port-list call creates the enumerator (count 2: one input, one output), and the count stays the same for the rest of the 60 s. Both runs are recorded in the PR, and the `eprintln!` is not committed.
+- [x] `grep -rn "MidiInput::new\|MidiOutput::new" apps/desktop/src-tauri/src` matches only the two counting helpers.
+- [x] No midir object is created in `main()`, `setup` or `.manage(...)`. In the manual run, the first "enumerator" creation line appears only after the page has loaded.
+- [x] `midi_ports` keeps its name and JSON shape, ids are still midir's `port.id()` strings, and `git diff` shows no change to `apps/desktop/src-tauri/polyfill.js`.
+- [x] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. The `Cargo.lock` diff only adds `log` to the root package's dependencies.
+
+## Comments
+
+Implemented on branch `t3/fix-coremidi-enumerator-leak` in the ticket 22 worktree.
+
+Test first: the two tests referenced `get_or_create` before it existed, so `cargo test` failed with `error[E0432]: unresolved import super::get_or_create`. After the implementation both pass, with the 8 `bridge-core` tests, under `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml`. The tests use a `u32` slot and a counting factory closure; nothing in the test module names `MidiInput::new` or `MidiOutput::new`.
+
+Manual runs, each `pnpm tauri dev` from `apps/desktop` with `KOII_WASM_BINDGEN` set and a temporary `eprintln!`, left on the connect screen for 60 s, then stopped by PID:
+
+- Run 1, unchanged code, `eprintln!` beside the two `new` calls in `midi_ports`: 94 lines in 60 s (47 port-list calls, two lines each), climbing steadily. The rate is about 1.6 lines/s rather than 2 because the 1 s interval waits for the previous async refresh.
+- Run 2, after the change, `eprintln!` beside the `log::info!` in the counting helpers: the first port-list call created the enumerator (2 lines, total 1 and 2) and 0 further lines appeared in 60 s; the running total stayed at 2. The two lines appear after the app starts and the page loads (after `Running .../ep133-desktop`), not at start-up.
+
+`midi_ports` returned one input and one output, both named `EP-133`, in both runs. The Mac reported the same one source and one destination through a read-only CoreMIDI probe, so the long-lived enumerator still lists the global lists.
+
+Not verified: a device plugged in after the enumerator was created (the only device present was already connected before the run), and the `log::info!` output itself (nothing installs a logger yet, as the ticket says).
+
+The `enumerator` mutex is held by `list_ports` for the whole call: the lazy create on the first call, then `ports()` for inputs and outputs plus their `port_name` lookups on every call. It takes no other lock and waits on nothing else while holding it.

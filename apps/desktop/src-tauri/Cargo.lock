@@ -775,6 +775,7 @@ name = "ep133-desktop"
 version = "0.0.0"
 dependencies = [
  "bridge-core",
+ "log",
  "midir",
  "serde",
  "serde_json",
