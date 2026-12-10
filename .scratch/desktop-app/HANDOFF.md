@@ -4,7 +4,7 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 32 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 35, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- 34 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 35, 39, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
 - **No agent launches the app** until the author rules on the incident below. Every remaining Rust or factory ticket has a launch check, so this gates 36 and everything after it.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
@@ -45,7 +45,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -53,24 +53,23 @@ Seven tickets in a row passed their first review. Then four needed a fix round: 
 - **35**: a message could reach Rust before its output was open, on a path the implementer had itself created and not tested.
 - **25**: tauri-plugin-log builds the active file with `with_extension("log")`, so the product name `koko.133studio` gave `koko.log`. The file name is now set explicitly: active `koko.133studio.log`, rotated `koko.133studio.log_<date>.log`. A second round found a ticked release box that described a run made before the fix; the release check was rerun.
 - **29**: the store set `backupBusy` after `await command("backup")`, and the picker now runs inside that call, so a picker that rejects at once left the store stuck at "Backing up…". `startBackup` now sets busy before the call. No test pins "no `await` in the store before `command`"; only the transport side is pinned.
+- **49**: a reopen that settled after the port had gone away again was never closed, so the next open reused a connection from before the unplug (dead after 39). Fixed with `closeIfUnheld` in `settleReturn`'s drop branch. Two conformance tests rewritten from 35 had also lost their `closes: 1` guard while the implementer reported "no assertion dropped"; restored. Check such claims with a mutation.
 
 The pattern: the implementer follows a precise spec faithfully and reports honestly, including what it did not test. It goes wrong where no test can reach, and on paths it adds that the ticket did not enumerate. So a brief should name the file with no test coverage and ask for a table of its paths, and should ask the implementer to list the interleavings of anything concurrent. The edges it reports as "reasoned, not tested" are where the reviewer should look first.
 
 ## The queue
 
-Seven tickets can be done once the launch question is settled. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
+Five tickets remain, all behind 36, which needs the launch question settled. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
 | 36 polyfill build pipeline | 14, 15, 25, 27 | First time the factory runs in the real webview, and CI runs Node 22 while the suite has only run on Node 26. Unpinned factory paths: `open()` retried after a failure; recovery after the first `midi_ports` fails; messages on a closed input. The pump sends an empty `midi_send` batch when a failed open drops every queued entry: harmless in Rust, but it adds an IPC sample, and skipping it is one line. Deleting `polyfill.js` drops 32's `[tauri-poc]` transition lines and the `bridge 5s:` counters; the factory's transition lines use the same format and must reach the log through `log_lines`. 33 already removed the `midi_stats` consumer. |
-| 39 vanished port cleanup | 21, 22 | Reuse `Scheduler::clear`. 33 pinned the four drain-loop behaviours that had no test (failing output, exactly-due entry, equal-deadline order, immediate-send error mid-batch); keep them green. |
 | 44 desktop debug sink | 07, 17, 36 | The sink contract is in `apps/studio/src/api/debug-log.ts`. Worker lines arrive only for connects made after the sink is installed. `log_lines` (25) takes a batch and logs one `page` record per entry, in order. |
 | 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. Since 29, backups call the picker synchronously inside the click and protect only after `close` resolves. |
 | 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
-| 49 reopen a returning port | 35 | Replaces the pending-to-closed step on return. A pending object releases its reference exactly once. An access dropped while it holds a reference leaks it, and a later open then reuses the connection made before the unplug. 60's contract test drives an unplug and replug through the Studio; keep it green. |
-| 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. |
+| 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
 
-Suggested order: 36; then 39, 44, 45, 46; then 49, 50.
+Suggested order: 36; then 44, 45, 46; then 50.
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 
@@ -84,6 +83,8 @@ Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 4
 - **Boxes left for the author**: 33's playback check (connect to the EP-133 or an IAC bus, play 15 s, see `lateness window`/`session` lines every 5 s, the `bridge 5s:` line, and the `midi_stats` readout).
 - **For 41**: 34's `t` and `dt` are taken when the callback runs on the main run loop, so a busy main thread adds to both.
 - **For 52**: `send` reads the clock per entry; `wake` uses one `now` per drain by design. Entries drained at the start of `send_batch` count in both.
+- **For 48**: 39 cleans up vanished connections with the listing it just made, after releasing the enumerator lock. Today `midi_ports` is the only caller, so nothing races it. Once 48's watcher thread also calls `list_ports`, a stale listing's cleanup can close a port the page just reopened from a newer listing. The window is small and goes away with 53; the fix, if needed, is to run `close_vanished` while still holding the enumerator lock (enumerator then outputs, enumerator then inputs; nothing takes them in the other order).
+- **For 62 (and any change to `ports.ts`)**: two narrow paths in 49's reopen, found by its second review and left as they are. (1) An object that called `open()` while disconnected holds no reference, so when a newer return joins a reopen that the port's earlier departure drops, the drop branch closes the shared open and the newer return opens again: an extra close and open, correct end state. 49's Comments say the close is a no-op in that case; that is only true for objects that held a reference. (2) In that same case, if the fresh open is rejected, `#settleReturn` (`ports.ts`, its `acquire` has no `try`) leaves an unhandled rejection, the object stuck `"pending"`, and a pending `open()` that never settles. Fix: treat a throw from that `acquire` like `opened = false`. Needs two replugs during one held open plus a failing second open.
 - **Log folder leftovers**: `koko.log` and three `koko.133studio_<date>.log` files from 25's runs before the name fix. The five-file cap does not count them, so they stay until deleted by hand.
 - **Stale wording**: `apps/desktop/PLAN.md` says `PageMessage` is `run`, `frame` or `cancel`. A `debug` variant exists since 17.
 
