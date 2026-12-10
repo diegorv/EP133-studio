@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PadSettings } from "@/api/types";
 import { usePadsStore } from "@/stores/pads-store";
 
-const pad = (label: string, sound: number): PadSettings => ({
+const pad = (label: string, sound: number | null): PadSettings => ({
   pad: label,
   sound,
   name: null,
@@ -61,5 +61,52 @@ describe("pads-store readPad", () => {
         body: JSON.stringify({ pad: "B1" }),
       }),
     );
+  });
+
+  it("summarizes and stores the requested pad from a group response", async () => {
+    usePadsStore.setState({
+      project: 7,
+      pads: { "C.": { ...pad("C.", 99), name: "Group sound" } },
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        result: {
+          project: 7,
+          pads: [pad("C.", null), pad("C1", 21), { ...pad("C2", 42), name: "Kick" }],
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await usePadsStore.getState().readPad("C2");
+
+    expect(usePadsStore.getState().status).toBe("C2 in project 7: Kick (slot 42)");
+    expect(usePadsStore.getState().pads.C2?.sound).toBe(42);
+    expect(usePadsStore.getState().pads["C."]?.sound).toBe(99);
+  });
+
+  it("falls back to the first entry when none matches the requested pad", async () => {
+    usePadsStore.setState({ project: 7, pads: {} });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        result: {
+          project: 7,
+          pads: [{ ...pad("D0", 7), name: "Snare" }],
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await usePadsStore.getState().readPad("C2");
+
+    expect(usePadsStore.getState().status).toBe("D0 in project 7: Snare (slot 7)");
+    expect(usePadsStore.getState().pads.D0?.sound).toBe(7);
+    expect(usePadsStore.getState().pads.C2).toBeUndefined();
   });
 });

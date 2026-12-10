@@ -309,7 +309,7 @@ export const usePadsStore = create<PadsStore>((set, get) => ({
     set({ status: `Reading ${target}…`, statusError: false });
     try {
       const res = await command("pads", { pad: target });
-      const updated = res.pads.find((pad) => pad.pad === target);
+      const updated = res.pads.find((pad) => pad.pad === target) ?? res.pads[0];
       if (!updated || revision !== readRevision) return;
       if (res.project !== get().project) {
         invalidateReads();
