@@ -4,11 +4,13 @@
 >
 > 注：为保证法律效力，下方引用的第三方原始许可证文本均保留英文原文。
 
-**EP-133 Studio** 自身的代码依据 [LICENSE](../../LICENSE) 中的 MIT 协议开源，并基于以下开源项目构建与演进。
+**koko.133studio** 自身的代码依据 [LICENSE](../../LICENSE) 中的 MIT 协议开源，并基于以下开源项目构建与演进。
+
+koko.133studio 是 Loosand 开发的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 的分支（fork）。
 
 ## mcp-koii（上游基石）
 
-**EP-133 Studio** 演进自 [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)（`koii studio`），包括其原始 MCP 服务器架构、紧凑鼓点与旋律记谱解析器、硬件 SysEx 集成以及 46.875 kHz 音频合成引擎，均采用 MIT 许可证：
+**koko.133studio** 演进自 [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)（`koii studio`），包括其原始 MCP 服务器架构、紧凑鼓点与旋律记谱解析器、硬件 SysEx 集成以及 46.875 kHz 音频合成引擎，均采用 MIT 许可证：
 
 ```
 MIT License

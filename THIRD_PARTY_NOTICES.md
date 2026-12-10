@@ -1,10 +1,12 @@
 # Third-party notices
 
-**EP-133 Studio**'s own code is under the MIT licence in [LICENSE](LICENSE). It builds upon the open-source projects below.
+**koko.133studio**'s own code is under the MIT licence in [LICENSE](LICENSE). It builds upon the open-source projects below.
+
+koko.133studio is a fork of [EP-133 Studio](https://github.com/Loosand/EP133-studio) by Loosand.
 
 ## mcp-koii (Upstream Foundation)
 
-**EP-133 Studio** evolved from [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
+**koko.133studio** evolved from [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
 (`koii studio`), including the original MCP server architecture, compact drum/melodic notation parser,
 hardware SysEx integration, and 46.875 kHz sound synthesis engine, under the MIT licence:
 
@@ -117,7 +119,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## Teenage Engineering
 
 EP-133 and K.O. II are trademarks of teenage engineering, which doesn't make or endorse
-EP-133 Studio. The factory sound names in `crates/koii-studio/assets/factory-sounds.json`
+koko.133studio. The factory sound names in `crates/koii-studio/assets/factory-sounds.json`
 were read off the device's display so patterns can name pads. The on-screen device in
 the visualiser is drawn in CSS to match the hardware's layout.
 

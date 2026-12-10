@@ -1,4 +1,4 @@
-# EP-133 Studio UI 全面评估与重构规划（STUDIO_UI_REDESIGN_PLAN）
+# koko.133studio UI 全面评估与重构规划（STUDIO_UI_REDESIGN_PLAN）
 
 > **文档定位**：本文是面向工程落地的**现状评估报告与分阶段实施规划**。全站视觉基调、色彩预算、空间深度与设计红线一律遵循根目录 [DESIGN.md](../../DESIGN.md)；基础底座工程迁移记录参见 [DESIGN_POLISH_AND_UI_ARCHITECTURE.md](./DESIGN_POLISH_AND_UI_ARCHITECTURE.md)。
 

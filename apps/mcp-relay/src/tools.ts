@@ -8,7 +8,7 @@ export interface McpToolDefinition {
   };
 }
 
-export const MCP_INSTRUCTIONS = `Control EP-133 Studio running live in the user's browser (koii-wasm + Web Audio Sample Bank + Chrome Web MIDI) over Remote MCP.
+export const MCP_INSTRUCTIONS = `Control koko.133studio running live in the user's browser (koii-wasm + Web Audio Sample Bank + Chrome Web MIDI) over Remote MCP.
 Changes made by tools update the open Studio UI in real time and drive the connected EP-133 hardware (or the built-in browser simulator when no hardware is attached).
 
 Pattern notation:

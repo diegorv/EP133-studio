@@ -2,6 +2,7 @@
   "name": "@ep133/desktop",
   "private": true,
   "type": "module",
+  "description": "A desktop studio for your EP-133 K.O. II.",
   "scripts": {
     "tauri": "tauri",
     "icon": "tauri icon ../site/src/app/icon.svg",

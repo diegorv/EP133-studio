@@ -692,7 +692,7 @@ impl WasmStudio {
                 .library
                 .parse(what)
                 .map_err(|err| lib_error(LibraryError::Notation(err)))?;
-            return Ok(build_score(&pattern).musicxml("EP-133 Studio pattern"));
+            return Ok(build_score(&pattern).musicxml("koko.133studio pattern"));
         }
         let name = what.trim();
         let pattern = self

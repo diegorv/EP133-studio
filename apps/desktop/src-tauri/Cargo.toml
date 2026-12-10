@@ -2,6 +2,7 @@
 name = "ep133-desktop"
 version = "0.0.0"
 edition = "2021"
+description = "A desktop studio for your EP-133 K.O. II."
 publish = false
 
 # Standalone workspace: keeps this crate out of the repo's Cargo workspace and its lockfile.

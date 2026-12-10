@@ -95,7 +95,7 @@ export function InteractiveWorkbench({
                   K.O. II
                 </div>
                 <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-te-muted">
-                  EP-133 STUDIO
+                  koko.133studio
                 </div>
               </div>
             </div>

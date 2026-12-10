@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo.svg" />
-      <img alt="EP-133 Studio" src="./docs/assets/logo.svg" width="260" />
+      <img alt="koko.133studio" src="./docs/assets/logo.svg" width="260" />
     </picture>
   </a>
 </p>
@@ -13,7 +13,11 @@
   <a href="README.md"><img alt="English" src="https://img.shields.io/badge/docs-English-5394b5?style=flat-square" /></a>
 </p>
 
-# EP-133 Studio
+# koko.133studio
+
+A desktop studio for your EP-133 K.O. II.
+
+koko.133studio 是 Loosand 开发的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 的分支（fork）。
 
 开源、纯网页主力（Web-First）的 Teenage Engineering EP-133 K.O. II 1:1 交互工作台、46.875 kHz 音色设计引擎与 Remote MCP 协同伴侣。
 
@@ -22,7 +26,7 @@
 完整硬件连接细节见 [DEVICE.md](docs/zh-CN/DEVICE.md)，架构演进设计见 [WEB_FIRST_ARCHITECTURE.md](docs/architecture/WEB_FIRST_ARCHITECTURE.md)。
 
 <p align="center">
-  <img src="./screenshots/zh-CN/overview.png" alt="EP-133 Studio 网页真机工作台：1:1 物理面板与多轨步进音序器" width="920">
+  <img src="./screenshots/zh-CN/overview.png" alt="koko.133studio 网页真机工作台：1:1 物理面板与多轨步进音序器" width="920">
 </p>
 
 ## 快速开始（零安装）

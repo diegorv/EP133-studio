@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo.svg" />
-      <img alt="EP-133 Studio" src="./docs/assets/logo.svg" width="260" />
+      <img alt="koko.133studio" src="./docs/assets/logo.svg" width="260" />
     </picture>
   </a>
 </p>
@@ -13,7 +13,11 @@
   <a href="README.zh-CN.md"><img alt="简体中文" src="https://img.shields.io/badge/docs-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-5394b5?style=flat-square" /></a>
 </p>
 
-# EP-133 Studio
+# koko.133studio
+
+A desktop studio for your EP-133 K.O. II.
+
+koko.133studio is a fork of [EP-133 Studio](https://github.com/Loosand/EP133-studio) by Loosand.
 
 An open-source, browser-first 1:1 workbench, 46.875 kHz sound designer, and Remote MCP companion for your Teenage Engineering EP-133 K.O. II.
 
@@ -22,7 +26,7 @@ Run directly in Chrome at **[ep133.app/studio](https://ep133.app/studio)** (zero
 See [DEVICE.md](docs/en/DEVICE.md) for USB-C MIDI / SysEx setup details and [WEB_FIRST_ARCHITECTURE.md](docs/architecture/WEB_FIRST_ARCHITECTURE.md) for the pure-browser + Remote MCP architecture.
 
 <p align="center">
-  <img src="./screenshots/en/overview.png" alt="EP-133 Studio Beat Workbench: 1:1 EP-133 unit and multi-track Step Grid" width="920">
+  <img src="./screenshots/en/overview.png" alt="koko.133studio Beat Workbench: 1:1 EP-133 unit and multi-track Step Grid" width="920">
 </p>
 
 ## Getting started (Zero Install)
@@ -53,7 +57,7 @@ See [DEVICE.md](docs/en/DEVICE.md) for USB-C MIDI / SysEx setup details and [WEB
 
 ## Workbench
 
-EP-133 Studio mirrors your physical unit—software hits flash orange (`#f15a22`), physical pad taps flash blue (`#5394b5`), and you can toggle **Guide Mode** (`EN / 简体中文`) for 5 playable lessons and the Super Segment screen atlas, or **Pro Mode** for a zero-clutter bench (see the [workbench guide](docs/en/GUIDE.md)).
+koko.133studio mirrors your physical unit—software hits flash orange (`#f15a22`), physical pad taps flash blue (`#5394b5`), and you can toggle **Guide Mode** (`EN / 简体中文`) for 5 playable lessons and the Super Segment screen atlas, or **Pro Mode** for a zero-clutter bench (see the [workbench guide](docs/en/GUIDE.md)).
 
 <p align="center">
   <img src="./screenshots/en/guide-atlas.png" alt="Interactive Beginner Lessons and Super Segment Screen Atlas" width="920">
@@ -106,4 +110,4 @@ cargo test --workspace --locked
 
 Free, open-source, educational project under the [MIT License](LICENSE). Evolved from [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii), with USB SysEx protocol credits to [kmorrill/ep-series-sysex](https://github.com/kmorrill/ep-series-sysex) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
-Not affiliated with or endorsed by Teenage Engineering AB. Mandatory full-device backups are enforced before custom SysEx writes; close EP Sample Tool while running EP-133 Studio.
+Not affiliated with or endorsed by Teenage Engineering AB. Mandatory full-device backups are enforced before custom SysEx writes; close EP Sample Tool while running koko.133studio.

@@ -19,7 +19,7 @@ D7's "Now" item and Phase 2's "QoS `USER_INTERACTIVE` on the scheduler thread". 
    - the scheduler thread runs at `QOS_CLASS_USER_INTERACTIVE`, and the startup log has one `scheduler QoS:` line with the state;
    - `EP133_SKIP_QOS=1` skips the call, so a timing run can record before and after from one build (52). Any other value, or no value, applies QoS;
    - dev: `EP133_SKIP_QOS=1 pnpm tauri dev` from `apps/desktop`;
-   - release: an app opened from Finder or the Dock does not get the shell's environment. For the QoS-off run, start the binary inside the bundle from Terminal: `EP133_SKIP_QOS=1 "src-tauri/target/release/bundle/macos/EP-133 Studio.app/Contents/MacOS/ep133-desktop"` (11 sets the bundle and binary names). Quit any running copy first: a second copy exits silently (23).
+   - release: an app opened from Finder or the Dock does not get the shell's environment. For the QoS-off run, start the binary inside the bundle from Terminal: `EP133_SKIP_QOS=1 "src-tauri/target/release/bundle/macos/koko.133studio.app/Contents/MacOS/ep133-desktop"` (11 sets the bundle and binary names). Quit any running copy first: a second copy exits silently (23).
 
 Test first, in the `#[cfg(test)]` module in the entry module (25 adds one next to `log_lines`). No CoreMIDI client is created (02's rule).
 - `scheduler_qos(Some(OsStr::new("1")), || panic!("must not be called"))` is `Skipped`, displayed as `skipped by EP133_SKIP_QOS`.

@@ -1,4 +1,4 @@
-# Arquitetura técnica do EP-133 Studio Web-First (edição principal só no navegador)
+# Arquitetura técnica do koko.133studio Web-First (edição principal só no navegador)
 
 > [中文](../../architecture/WEB_FIRST_ARCHITECTURE.md) | [English](../../en/architecture/WEB_FIRST_ARCHITECTURE.md) | **Português (Brasil)**
 
@@ -10,7 +10,7 @@
 
 ## 1. Contexto e posicionamento do produto em três fases
 
-O EP-133 Studio é voltado para o Teenage Engineering EP-133 K.O. II (e para a família EP-1320 / EP-40, que usa o mesmo protocolo). É publicado sob a **licença open source MIT** (sem vínculo com o fabricante) e evolui nas três fases abaixo, a partir do aprendizado para iniciantes, da colaboração com o hardware e da engenharia exclusivamente no navegador:
+O koko.133studio é voltado para o Teenage Engineering EP-133 K.O. II (e para a família EP-1320 / EP-40, que usa o mesmo protocolo). É publicado sob a **licença open source MIT** (sem vínculo com o fabricante) e evolui nas três fases abaixo, a partir do aprendizado para iniciantes, da colaboração com o hardware e da engenharia exclusivamente no navegador:
 
 1. **Fase 1 (funcionalidades básicas: um companheiro de dispositivo completo só no navegador e uma bancada sem hardware)**
    - Uso imediato sem hardware: inclui 222 samples licenciados como CC0-1.0 / MIT e 5 kits de 48 pads, com programação de batidas, audição, mixagem M/S e exportação para MIDI / MusicXML direto no navegador.

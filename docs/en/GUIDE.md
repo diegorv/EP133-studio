@@ -1,4 +1,4 @@
-# EP-133 Studio Workbench Guide
+# koko.133studio Workbench Guide
 
 > **English** | [简体中文](../zh-CN/GUIDE.md)
 
@@ -32,7 +32,7 @@ The topbar stays anchored across every view:
 
 ## Beat: Patterns, Hardware Mirror & Step Grid
 
-![EP-133 Studio Beat Workbench: 1:1 EP-133 unit and multi-track Step Grid](../../screenshots/en/overview.png)
+![koko.133studio Beat Workbench: 1:1 EP-133 unit and multi-track Step Grid](../../screenshots/en/overview.png)
 
 - **01 · EP-133 K.O. II**: 1:1 interactive hardware panel plus a **Piano Strip** for pitched tracks. Software/AI triggers flash **orange** (`#f15a22`), while physical pad presses on the EP-133 flash **blue** (`#5394b5`). Active project, group (A–D), pad selection, and incoming MIDI clock BPM mirror the hardware live. Click any virtual pad to audition it or inspect its settings.
 - **02 · Pattern Grid**: edit the active pattern simultaneously across **Grid**, **Text**, and **Score (MusicXML)** views—changes in one immediately update the others.

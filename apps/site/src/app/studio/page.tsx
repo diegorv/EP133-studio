@@ -5,13 +5,13 @@ import { redirect } from "next/navigation";
 export const metadata: Metadata = {
   title: "Web Studio — Pure Browser EP-133 Workbench",
   description:
-    "Launch the unified zero-install EP-133 Studio web workbench: 1:1 hardware simulator, Beat/Song/Sounds/Device workspace, WebAssembly synthesis, and Chrome Web MIDI SysEx sync.",
+    "Launch the unified zero-install koko.133studio web workbench: 1:1 hardware simulator, Beat/Song/Sounds/Device workspace, WebAssembly synthesis, and Chrome Web MIDI SysEx sync.",
   alternates: {
     canonical: "/studio",
   },
   openGraph: {
     url: "/studio",
-    title: "EP-133 Studio — Pure Browser Web Workbench",
+    title: "koko.133studio — Pure Browser Web Workbench",
     description:
       "Unified zero-install EP-133 web workbench: 1:1 hardware simulator, Beat/Song/Sounds/Device workspace, and Chrome Web MIDI SysEx hardware sync.",
   },
@@ -30,11 +30,11 @@ export default function StudioPage() {
           <span className="inline-flex size-5 items-center justify-center rounded-[3px] border border-te-ink bg-te-orange text-[10px] font-black text-te-ink">
             EP
           </span>
-          <span>EP-133 STUDIO · WEB WORKBENCH</span>
+          <span>koko.133studio · WEB WORKBENCH</span>
         </div>
 
         <h1 className="text-xl font-extrabold tracking-tight text-te-ink">
-          Pure-browser EP-133 Studio bundle is not synced into <code>apps/site/public/studio/</code> yet
+          Pure-browser koko.133studio bundle is not synced into <code>apps/site/public/studio/</code> yet
         </h1>
 
         <p className="text-sm leading-relaxed text-te-ink-2">

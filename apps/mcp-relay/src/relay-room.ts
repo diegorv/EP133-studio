@@ -227,7 +227,7 @@ export class McpRelayRoom extends DurableObject<Env> {
             content: [
               {
                 type: "text",
-                text: "EP-133 Studio browser tab is not connected to this Remote MCP session. Open Studio in Chrome and enable Remote MCP in the MCP drawer.",
+                text: "koko.133studio browser tab is not connected to this Remote MCP session. Open Studio in Chrome and enable Remote MCP in the MCP drawer.",
               },
             ],
             isError: true,

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "EP-133 Studio",
+  "productName": "koko.133studio",
   "version": "0.0.0",
-  "identifier": "com.diegorv.koko.ep133-studio",
+  "identifier": "com.diegorv.koko.133studio",
   "build": {
     "devUrl": "http://127.0.0.1:5175",
     "frontendDist": "../../studio/dist",

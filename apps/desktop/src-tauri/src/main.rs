@@ -11,7 +11,7 @@ use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
-const CLIENT: &str = "EP-133 Studio";
+const CLIENT: &str = "koko.133studio";
 const MAIN_WINDOW: &str = "main";
 
 static CLIENTS_CREATED: AtomicU64 = AtomicU64::new(0);
@@ -239,7 +239,7 @@ fn main() {
         ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-                .title("EP-133 Studio")
+                .title("koko.133studio")
                 .inner_size(1440.0, 900.0)
                 .initialization_script(include_str!("../polyfill.js"))
                 .disable_drag_drop_handler()

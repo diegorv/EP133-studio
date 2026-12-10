@@ -1,4 +1,4 @@
-# EP-133 Studio Web-First（纯浏览器主力版）技术架构文档
+# koko.133studio Web-First（纯浏览器主力版）技术架构文档
 
 - 文档日期：2026-11-30
 - 适用仓库：[Loosand / EP133-studio](https://github.com/Loosand/EP133-studio)
@@ -8,7 +8,7 @@
 
 ## 1. 背景与三阶段产品定位
 
-EP-133 Studio 面向 Teenage Engineering EP-133 K.O. II（及同协议 EP-1320 / EP-40 家族），基于 **MIT 开源许可**发布（与官方无隶属关系），从零基础入门学习、硬件协同体验与纯浏览器工程化角度出发，按以下三阶段演进：
+koko.133studio 面向 Teenage Engineering EP-133 K.O. II（及同协议 EP-1320 / EP-40 家族），基于 **MIT 开源许可**发布（与官方无隶属关系），从零基础入门学习、硬件协同体验与纯浏览器工程化角度出发，按以下三阶段演进：
 
 1. **阶段一（基础功能：完整的纯浏览器设备伴侣与无硬件工作台）**
    - 无硬件开箱使用：内置 222 个 CC0-1.0 / MIT 授权采样与 5 套 48-Pad 套件，支持浏览器内直接编鼓、试听、M/S 混音与 MIDI / MusicXML 导出。

@@ -246,7 +246,7 @@ pub fn pcm_upload(
     let seconds = bytes as f64 / (2.0 * f64::from(channels) * f64::from(DEVICE_RATE));
     if seconds > 20.0 {
         return Err(error(format!(
-            "that's {seconds:.1}s; EP-133 Studio uploads at most 20s per sound"
+            "that's {seconds:.1}s; koko.133studio uploads at most 20s per sound"
         )));
     }
     Ok(upload)

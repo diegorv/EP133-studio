@@ -1,4 +1,4 @@
-# EP-133 Studio 文本记谱规范
+# koko.133studio 文本记谱规范
 
 > [English](../en/NOTATION.md) | **简体中文**
 

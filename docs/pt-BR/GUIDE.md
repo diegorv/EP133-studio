@@ -1,4 +1,4 @@
-# Guia da bancada EP-133 Studio
+# Guia da bancada koko.133studio
 
 > [English](../en/GUIDE.md) | [简体中文](../zh-CN/GUIDE.md) | **Português (Brasil)**
 
@@ -32,7 +32,7 @@ A barra superior fica fixa em todas as views:
 
 ## Beat: patterns, espelho do hardware e step grid
 
-![Bancada Beat do EP-133 Studio: unidade EP-133 1:1 e Step Grid multitrilha](../../screenshots/en/overview.png)
+![Bancada Beat do koko.133studio: unidade EP-133 1:1 e Step Grid multitrilha](../../screenshots/en/overview.png)
 
 - **01 · EP-133 K.O. II**: painel de hardware interativo 1:1 mais uma **Piano Strip** para trilhas com altura definida (pitched). Disparos feitos pelo software/IA piscam em **laranja** (`#f15a22`), enquanto toques físicos nos pads do EP-133 piscam em **azul** (`#5394b5`). Projeto ativo, grupo (A–D), seleção de pad e o BPM do MIDI clock recebido espelham o hardware ao vivo. Clique em qualquer pad virtual para ouvi-lo ou inspecionar suas configurações.
 - **02 · Pattern Grid**: edite o pattern ativo simultaneamente nas views **Grid**, **Text** e **Score (MusicXML)**; mudanças em uma atualizam as outras imediatamente.

@@ -11,8 +11,8 @@ A person with the EP-133 and a Mac runs the "52 Phase 2 timing" row of the Run c
 This ticket fixes what the checklist leaves to it: the build, how QoS is switched off, which logged series each rule reads, and the gate rule.
 
 Paths used below:
-- `APP` is `/Applications/EP-133 Studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (names from 11).
-- `LOG` is `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log` (25).
+- `APP` is `/Applications/koko.133studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (names from 11).
+- `LOG` is `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (25).
 - `SKIP` is the environment variable 58 reads to skip the QoS call. It is written `EP133_SKIP_QOS` below. Use 58's name if it differs.
 
 What the log gives (33). Every 5 s while notes are sent, a `timing` line `lateness window …` and a line `lateness session …`, each with four series: `wake`, `send`, `late_on_arrival` and `ipc`. Each series prints `n=`, `mean=`, `p50=`, `p99=` and `max=` in ms. The session figures cover the whole process, so every leg below is a fresh launch.
@@ -24,7 +24,7 @@ What the log gives (33). Every 5 s while notes are sent, a `timing` line `latene
 Before the run:
 1. Check out main with 33, 43, 46 and 58 merged. 43's latest entries have a `pass` for HC-01 to HC-05 in both builds (43 keeps this ticket open until they do). Write down `git rev-parse --short HEAD` and `sw_vers -productVersion`.
 2. Read 58's notes for the start-up log line that reports the QoS state. Each leg checks it.
-3. Release `.app`, because the gate is about the shipped build and a debug Rust build adds its own delay. Quit every `pnpm tauri dev` and Vite dev server. `pgrep -x ep133-desktop` prints nothing: dev and release builds share the binary name (11) and the single-instance socket (23), so a running dev build would make the release app exit at launch. `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing: a leftover Vite dev server on 5175 would block the A/B's dev server, which uses that port with `strictPort`. From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/`.
+3. Release `.app`, because the gate is about the shipped build and a debug Rust build adds its own delay. Quit every `pnpm tauri dev` and Vite dev server. `pgrep -x ep133-desktop` prints nothing: dev and release builds share the binary name (11) and the single-instance socket (23), so a running dev build would make the release app exit at launch. `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing: a leftover Vite dev server on 5175 would block the A/B's dev server, which uses that port with `strictPort`. From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/koko.133studio.app" /Applications/`.
 4. The standard pattern is in the checklist's Reference fixtures section (03; 43 built it and wrote its name). Saved patterns live in each origin's localStorage, so Chrome does not have it. If the section has only the name, open the pattern in the app's beat editor, copy the whole text of its notation text area (`PatternText`, labelled "Pattern notation source"; the text starts with `@bpm`), and add it to the section as a fenced block. Chrome and 56 load the pattern from that text.
 5. One client only: no Chrome tab with the Studio, no EP Sample Tool, no other MIDI app. Do not run this after 19 (H2) in the same sitting unless the EP-133 has been switched off and on since (19).
 6. Mac on its power adapter, display kept awake (for example `caffeinate -d` in a spare Terminal tab), no other heavy apps. During a leg, keep the Studio window visible and in front, and do nothing else on the Mac. The hidden-window case is 54's HC-30.

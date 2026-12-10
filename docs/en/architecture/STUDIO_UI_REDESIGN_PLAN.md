@@ -1,4 +1,4 @@
-# EP-133 Studio UI Full Assessment and Redesign Plan (STUDIO_UI_REDESIGN_PLAN)
+# koko.133studio UI Full Assessment and Redesign Plan (STUDIO_UI_REDESIGN_PLAN)
 > [中文](../../architecture/STUDIO_UI_REDESIGN_PLAN.md) | **English** | [Português (Brasil)](../../pt-BR/architecture/STUDIO_UI_REDESIGN_PLAN.md)
 
 > **Document scope**: This is an engineering-oriented **assessment of the current state and phased implementation plan**. The site-wide visual tone, color budget, spatial depth and design red lines all follow the root [DESIGN.md](../../../DESIGN.md); for the migration record of the foundation layer, see [DESIGN_POLISH_AND_UI_ARCHITECTURE.md](./DESIGN_POLISH_AND_UI_ARCHITECTURE.md).

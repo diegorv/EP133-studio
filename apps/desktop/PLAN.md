@@ -1,4 +1,4 @@
-# EP-133 Studio desktop app: implementation plan
+# koko.133studio desktop app: implementation plan
 
 This plan turns the Tauri 2 proof of concept ([POC_REPORT.md](POC_REPORT.md)) into a desktop app for
 daily use. The decisions below were made on 2026-12-10. Each one lists its reasons and the evidence
@@ -152,7 +152,7 @@ Reasons:
 - **`tauri-plugin-single-instance`**, registered before every other plugin
   ([docs](https://v2.tauri.app/plugin/single-instance/)).
   - On macOS it binds `/tmp/<identifier>_si.sock`, with `.` and `-` in the identifier replaced by
-    `_`. For the planned identifier that is `/tmp/com_diegorv_koko_ep133_studio_si.sock`
+    `_`. For the planned identifier that is `/tmp/com_diegorv_koko_133studio_si.sock`
     ([source](https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/single-instance/src/platform_impl/macos.rs)).
   - It stops a second copy started with `open -n`, a directly run binary, or a dev build next to a
     release build. That last case relies on both builds using the same identifier.
@@ -389,7 +389,7 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - Rename the crate and the product from "POC".
 - Pick the final bundle identifier and never change it. The webview's storage (localStorage, OPFS
   backup checkpoints) and the single-instance socket are keyed by it. Decided:
-  `com.diegorv.koko.ep133-studio`. An unbundled dev binary (`tauri dev`, `cargo run`) probably does
+  `com.diegorv.koko.133studio`. An unbundled dev binary (`tauri dev`, `cargo run`) probably does
   not share WebKit storage with the `.app`, so OPFS checkpoints made in dev will not show up in
   release (unverified).
 - `beforeBuildCommand` builds the WASM and the Studio. `frontendDist` points at `apps/studio/dist`.

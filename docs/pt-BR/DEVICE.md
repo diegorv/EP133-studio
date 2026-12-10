@@ -12,7 +12,7 @@ Do que este projeto depende, de onde vem cada informação e o quanto temos cert
 
 ## Recursos em resumo
 
-| Área | Fato | Fonte | O que o EP-133 Studio faz |
+| Área | Fato | Fonte | O que o koko.133studio faz |
 |------|------|--------|----------------|
 | Conexão | Porta USB-C chamada `EP-133`, MIDI in e out | hardware | encontra automaticamente |
 | Conexão | Também é um dispositivo de áudio USB class-compliant: 2 entradas / 2 saídas, 48 kHz no macOS | hardware | o módulo de som do visualiser escuta essa saída |
@@ -48,13 +48,13 @@ Do que este projeto depende, de onde vem cada informação e o quanto temos cert
 | Samples | O tempo sync aceita 60–180 BPM e 0,25–4 compassos; qualquer outro valor é recusado com "range error", inclusive o `sound.bpm` 0.0 que os sons de fábrica trazem | hardware | bounces são dobrados para caber na faixa (50 BPM × 1 compasso é enviado como 100 BPM × 2 compassos) |
 | Samples | Loops de fábrica usam o modo `key` ou `legato` com um loop sobre a parte sustentada e um release mais curto (64–128) | hardware (backup) | loops automáticos mudam um one-shot para `key` |
 | Samples | Para colocar um sample em um pad: SOUND, escolha o pad, depois − / + até a tela mostrar o número dele | oficial (quick start) | mostrado depois de cada upload |
-| Sequenciador | Patterns por grupo, compassos por pattern, projetos: as fontes divergem | desconhecido | não se aplica: o EP-133 Studio sequencia ao vivo via MIDI |
+| Sequenciador | Patterns por grupo, compassos por pattern, projetos: as fontes divergem | desconhecido | não se aplica: o koko.133studio sequencia ao vivo via MIDI |
 
-**MIDI ao vivo versus o sequenciador do aparelho.** O EP-133 Studio toca os patterns a partir do computador, nota por
+**MIDI ao vivo versus o sequenciador do aparelho.** O koko.133studio toca os patterns a partir do computador, nota por
 nota. Os limites do sequenciador do próprio EP-133 (patterns, compassos, posições de song) não se aplicam, mas os do
 seu motor de som sim: vozes, play modes e quais pads escutam em quais canais.
 
-**Limites do próprio EP-133 Studio:** só 4/4; steps de 1/4, 1/8, 1/16, 1/32 ou tercinas de colcheia/semicolcheia; até
+**Limites do próprio koko.133studio:** só 4/4; steps de 1/4, 1/8, 1/16, 1/32 ou tercinas de colcheia/semicolcheia; até
 1.024 steps por pattern; 20–300 BPM; swing 50–75 %; notas MIDI 0–127 nos canais 1–16.
 O timing vem do computador; o agendamento não tem drift (testado dentro de 10 ms), mas a latência
 USB MIDI até o aparelho não foi medida.
@@ -96,8 +96,8 @@ punch-in. Versões antigas deste projeto rotulavam esse pad por engano como "FX"
 - A porta USB MIDI se chama **`EP-133`** (tanto a entrada quanto a saída).
 - Toques nos pads saem no **canal 1** como note-on, com o note-off enviado como note-on com velocity 0.
 - Com pad velocity desligado (o padrão), os toques são enviados com **velocity 100** fixa.
-- Trocar de projeto, grupo (A–D) ou pad no aparelho emite frames SysEx de metadados não solicitados (`F0 00 20 76 33 40 40 00 05 … F7`), que o EP-133 Studio decodifica para espelhar ao vivo a seleção ativa do hardware.
-- Com o MIDI clock out ativado no aparelho, o EP-133 envia ticks de timing a 24 PPQN (`0xf8`) e transport start/continue/stop (`0xfa`/`0xfb`/`0xfc`); o EP-133 Studio acompanha esses eventos para mostrar ao vivo o BPM e o estado de transport do hardware.
+- Trocar de projeto, grupo (A–D) ou pad no aparelho emite frames SysEx de metadados não solicitados (`F0 00 20 76 33 40 40 00 05 … F7`), que o koko.133studio decodifica para espelhar ao vivo a seleção ativa do hardware.
+- Com o MIDI clock out ativado no aparelho, o EP-133 envia ticks de timing a 24 PPQN (`0xf8`) e transport start/continue/stop (`0xfa`/`0xfb`/`0xfc`); o koko.133studio acompanha esses eventos para mostrar ao vivo o BPM e o estado de transport do hardware.
 - Notas enviadas *para* o aparelho não voltam em eco, a menos que o MIDI thru esteja ligado.
 
 ## Canais (oficial)
@@ -143,7 +143,7 @@ No hardware, uma sequência C3–G3 no canal 2 tocou o baixo *e* os pads do grup
   pad de teclado no canal 3, acordes de quatro notas de D3 a C4 tocaram só o teclado, sem
   nenhum pad de bateria disparando nos números de nota compartilhados.
 
-**Os pads podem ser configurados via USB** (`set_pad` do EP-133 Studio, ou *pad settings* no visualiser): cada
+**Os pads podem ser configurados via USB** (`set_pad` do koko.133studio, ou *pad settings* no visualiser): cada
 pad é um nó na árvore de arquivos (`3200 + (project − 1) × 1000 + group × 100 + n`, com `n`
 contando o teclado a partir da fileira de cima: 7 8 9 = 1–3, 4 5 6 = 4–6, 1 2 3 = 7–9, . 0 ENTER =
 10–12), e as suas configurações são um pequeno objeto JSON que é mesclado como o de um sample: `sym` (o
@@ -189,7 +189,7 @@ pattern em loop, não causou mudança audível. Pode ser porque nenhum efeito es
 envios de FX dos pads estavam em zero, ou o firmware não mapeia esses CCs; isso ainda não foi isolado.
 
 - Qual efeito está selecionado, e o envio de FX de cada pad (o modo de knob →FX), não estão nas configurações de pad,
-  grupo ou projeto legíveis via USB, então o EP-133 Studio não consegue lê-los nem defini-los.
+  grupo ou projeto legíveis via USB, então o koko.133studio não consegue lê-los nem defini-los.
 - Girar os knobs de efeito no aparelho não envia MIDI, então o aparelho não tem como nos dizer quais
   controladores usa.
 - Quando a reprodução para, o EP-133 envia "all sound off" (CC 120) nos canais 2–12.

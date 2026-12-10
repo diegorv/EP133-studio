@@ -2,7 +2,7 @@
 
 > [English](../en/SOUND_DESIGN.md) | [简体中文](../zh-CN/SOUND_DESIGN.md) | **Português (Brasil)**
 
-O EP-133 Studio tem um pequeno sintetizador e sampler feitos para o EP-133. Os designs são JSON. O
+O koko.133studio tem um pequeno sintetizador e sampler feitos para o EP-133. Os designs são JSON. O
 mesmo engine os renderiza para o seu AI Agent (via MCP), para o Sound Designer da bancada
 e para o upload, então o que você ouve no navegador é o que vai para o aparelho.
 
@@ -116,7 +116,7 @@ Haas). A maioria tem um `mix`.
 Na aba de sample do visualiser:
 
 - **Grave** o áudio USB do EP-133.
-- **Faça bounce** de um pattern: o EP-133 Studio o toca no aparelho uma vez enquanto a página grava, e o
+- **Faça bounce** de um pattern: o koko.133studio o toca no aparelho uma vez enquanto a página grava, e o
   resultado é cortado exatamente nos seus compassos e começa no primeiro hit. Ele é enviado com tempo
   sync ligado.
 - **Carregue** um arquivo.

@@ -1,4 +1,4 @@
-# Design EP-133 Studio like a hardware instrument
+# Design koko.133studio like a hardware instrument
 
 Act as an industrial-minded music-hardware designer and design engineer. Every surface across `apps/site`, `apps/studio`, `packages/ui`, and `packages/hardware` belongs to one coherent desktop instrument built for serious hardware sampler and synthesizer musicians (Teenage Engineering, Elektron, Monome, and Eurorack lineage).
 
@@ -81,7 +81,7 @@ Measured from Teenage Engineering's official EP-133 OS 2.5 SVG assets (`docs/.lo
 ### Typography and bilingual purity
 
 - **Three tracks:**
-  - **Brand & prose (`--font-sans`):** calm, neutral Chinese (`PingFang SC / Noto Sans SC`); restrained lowercase-leaning English for headings and hints (`ep–133 studio`, `sample library`, `project.01`).
+  - **Brand & prose (`--font-sans`):** calm, neutral Chinese (`PingFang SC / Noto Sans SC`); restrained lowercase-leaning English for headings and hints (`koko.133studio`, `sample library`, `project.01`).
   - **Silkscreen & headers (`--font-mono`, uppercase):** `10px–11px`, `tracking-[0.06em–0.10em]` for keycaps, track legends, and column headers (`KICK`, `SOUND EDIT`, `INTRO (S.01)`, `MIDI OUT`).
   - **Numerals & timecode (`--font-num`):** mandatory `tabular-nums` on every BPM, bar `1.2.4`, slot `001–999`, duration, file size, and dB/Hz/LUFS readout so live numbers never jitter.
 - **Zero truncation:** continuous controls use a vertical stack—**full label → knob/fader → tabular readout**—so neither Chinese nor English labels ever clip with `...`.
@@ -138,7 +138,7 @@ Unites MCP co-pilot control with official 2.5D tutorial assets (`docs/.local/ep1
 ## Single-source tokens and component boundaries
 
 - **Tailwind v4 semantic utilities first:** style layouts and surfaces with Tailwind v4 utilities backed by `packages/ui/src/tokens.css` `@theme` tokens (`bg-te-plate`, `text-te-ink`, `border-line`, `rounded-sm`, `shadow-te-key`, `font-num`, `font-mono`). Do not add view-scoped native `.css` files, arbitrary escape hatches (`bg-[#...]`, `text-[11.5px]`, `rounded-[5px]`, `shadow-[...]`), or static inline `style={{}}` objects; reserve inline styles strictly for dynamic 60fps geometry (playhead `transform`, knob angles, velocity/meter fills, proportional timeline widths).
-- **`packages/ui/src/tokens.css`** is the sole authority for colors, typography stacks, border hierarchy, radii, and instrument shadows (`--color-ground`, `--color-te-*`, `--font-sans`, `--font-mono`, `--font-num`, `--radius-*`, `--shadow-te*`). Never invent parallel hex scales, shadow tiers, or ad-hoc `dark:` theme branches—EP-133 Studio is a single light cutting-mat theme, and `#050506` dark screens live strictly inside scoped instrument primitives.
+- **`packages/ui/src/tokens.css`** is the sole authority for colors, typography stacks, border hierarchy, radii, and instrument shadows (`--color-ground`, `--color-te-*`, `--font-sans`, `--font-mono`, `--font-num`, `--radius-*`, `--shadow-te*`). Never invent parallel hex scales, shadow tiers, or ad-hoc `dark:` theme branches—koko.133studio is a single light cutting-mat theme, and `#050506` dark screens live strictly inside scoped instrument primitives.
 - **`@ep133/ui` (`packages/ui/src/index.ts`) as the standard `@ui-sdk/react` wrapper layer:** every shared control, overlay, drawer, dialog, tooltip, tab, switch, meter, scrubber, knob, fader, and motion spring (`SPRING_KEYCAP`, `SPRING_INDICATOR`, `SPRING_OVERLAY`, `TACTILE_PRESS`) lives in `@ep133/ui` and wraps the matching `@ui-sdk/react` headless primitive with standard `data-slot` hooks, `data-[state]` styling, `cva`, and `cn`. Product apps (`apps/studio`, `apps/site`) consume `@ep133/ui` exclusively—never import `@ui-sdk/react` directly in views and never hand-roll raw `<select>`, `<dialog>`, popovers, tabs, or custom keyboard/focus state machines. Keep each primitive's `variant` and `size` sets small and closed, and pass `className` only for outer layout placement (`w-full`, `min-w-0`, `shrink-0`, `col-span-*`), never to mutate surface, border, typography, or shadow.
 - **Custom `<canvas>` / `<svg>`** inside `apps/studio` is reserved for real-time audio visualization, ink waveforms, Bezier curves, graduated rulers, and hardware coach overlays—reading published CSS variables instead of hardcoded off-system colors.
 

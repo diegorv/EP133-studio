@@ -1,4 +1,6 @@
-# EP-133 Studio desktop (Tauri 2, macOS)
+# koko.133studio desktop (Tauri 2, macOS)
+
+A desktop studio for your EP-133 K.O. II.
 
 The Studio in a Tauri 2 window. WKWebView has no Web MIDI, so `src-tauri/polyfill.js` implements the
 subset the Studio uses on top of the `midir` commands in `src-tauri/src/main.rs`.
@@ -48,14 +50,14 @@ From `apps/desktop`:
 pnpm tauri build
 ```
 
-The bundle lands at `src-tauri/target/release/bundle/macos/EP-133 Studio.app`.
+The bundle lands at `src-tauri/target/release/bundle/macos/koko.133studio.app`.
 
 ## Install and run
 
 ```sh
-rm -rf "/Applications/EP-133 Studio.app"
-cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/
-open "/Applications/EP-133 Studio.app"
+rm -rf "/Applications/koko.133studio.app"
+cp -R "src-tauri/target/release/bundle/macos/koko.133studio.app" /Applications/
+open "/Applications/koko.133studio.app"
 ```
 
 The release app needs no dev server.
@@ -76,7 +78,7 @@ identity, so the grant is tied to the code hash, which changes with every build.
 (PLAN.md D9). To see the prompt again:
 
 ```sh
-tccutil reset Microphone com.diegorv.koko.ep133-studio
+tccutil reset Microphone com.diegorv.koko.133studio
 ```
 
 The release `.app` keeps the web inspector, because the `tauri` dependency has the `devtools`
@@ -94,7 +96,7 @@ Dev and release builds share the identifier and therefore the socket. While the 
 `pnpm tauri dev` builds and then the dev app exits silently. The reverse also holds: a release app
 started while a dev build runs exits. Quit one before starting the other.
 
-The socket is `/tmp/com_diegorv_koko_ep133_studio_si.sock`.
+The socket is `/tmp/com_diegorv_koko_133studio_si.sock`.
 
 ## Storage
 
@@ -103,5 +105,5 @@ release loads the bundled origin, and WebKit keeps storage per origin.
 
 ## Identifier
 
-Never change `com.diegorv.koko.ep133-studio`. Changing it moves the app's storage, OPFS backup
+Never change `com.diegorv.koko.133studio`. Changing it moves the app's storage, OPFS backup
 checkpoints included ([PLAN.md](PLAN.md), R7).

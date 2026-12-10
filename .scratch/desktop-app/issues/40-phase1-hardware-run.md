@@ -9,8 +9,8 @@
 A person with the EP-133 and a Mac runs the "40 Phase 1" row of the Run coverage table in `apps/desktop/HARDWARE_CHECKLIST.md` (03) on the release `.app`. They append one entry under Runs. The items, how to run them and their pass rules are in the checklist, under the ids HC-01 to HC-15. This ticket gives the order, the setup, what counts as evidence in this build, and what a failure does. There is no code.
 
 Paths used below:
-- `APP` is `/Applications/EP-133 Studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (names from 11).
-- `LOGS` is `~/Library/Logs/com.diegorv.koko.ep133-studio/`. The active file is `EP-133 Studio.log`, and rotated files sit next to it (25), so grep `"$LOGS"*.log`.
+- `APP` is `/Applications/koko.133studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (names from 11).
+- `LOGS` is `~/Library/Logs/com.diegorv.koko.133studio/`. The active file is `koko.133studio.log`, and rotated files sit next to it (25), so grep `"$LOGS"*.log`.
 
 Before the run:
 1. Check that the blockers are on main. 27 and 32 also count as done when closed: 27 as not needed, 32 as superseded by 36. If 36 has landed, the build runs the TS polyfill instead of `polyfill.js`, which is fine.
@@ -18,8 +18,8 @@ Before the run:
    - If 26 says the Finder drop needs a follow-up, do not start: HC-11 and HC-12 would fail. Tell the author.
    - If 26 says blob downloads save no file, the HC-04 row carries 26's expected-failure note. Then the download half of HC-04 is recorded as `fail`, expected until 45, and does not block this ticket. The upload half must still pass.
 3. Quit every `pnpm tauri dev` and Studio dev server. `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing. A running dev build holds the single-instance socket, and the release app would then exit silently (23). Close any Chrome tab with the Studio and the EP Sample Tool (one client only).
-4. From `apps/desktop`, run `pnpm tauri build`, then install with the README's lines: `rm -rf "$APP"`, then `cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/`.
-5. `plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist"` prints `com.diegorv.koko.ep133-studio`. This is the permanent identifier that keys the webview storage (R7). If it prints anything else, stop.
+4. From `apps/desktop`, run `pnpm tauri build`, then install with the README's lines: `rm -rf "$APP"`, then `cp -R "src-tauri/target/release/bundle/macos/koko.133studio.app" /Applications/`.
+5. `plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist"` prints `com.diegorv.koko.133studio`. This is the permanent identifier that keys the webview storage (R7). If it prints anything else, stop.
 6. Write down `git rev-parse --short HEAD` and `sw_vers -productVersion` for the entry heading.
 
 The run, in this order:
@@ -27,7 +27,7 @@ The run, in this order:
 2. HC-07. Bring another window to the front, then run `open -n "$APP"` and, 5 s later, `pgrep -x ep133-desktop`. Minimise the Studio window (⌘M), then run `"$APP/Contents/MacOS/ep133-desktop"; echo $?` and `pgrep -x ep133-desktop` again. Both times, the Studio window must come to the front by itself, `pgrep` must print the first PID only, and the direct run must print `0`. 23's agent checks cover only the exit and the process count. This step is the only check that the window is focused.
 3. HC-02 to HC-05. HC-02 and HC-04 are the first runs of the Studio's file-session Worker under the release origin (13 probed only a stand-in Worker). If either fails, copy the devtools console errors (right-click, Inspect Element; 24 keeps devtools on).
 4. HC-11 to HC-14: drops from Finder and the in-page drags. They test 01's `.disable_drag_drop_handler()` on the window builder. The in-page drags (`application/x-ep133-slots`, `text/koii-studio-name`, `text/koii-studio-section`) have never been run in the app.
-5. HC-08 to HC-10: audio input. The first recording shows the macOS microphone prompt; allow it. If you clicked "Don't Allow" by mistake, run `tccutil reset Microphone com.diegorv.koko.ep133-studio` and retry. For HC-10, quit with ⌘Q and start the app again from Finder.
+5. HC-08 to HC-10: audio input. The first recording shows the macOS microphone prompt; allow it. If you clicked "Don't Allow" by mistake, run `tccutil reset Microphone com.diegorv.koko.133studio` and retry. For HC-10, quit with ⌘Q and start the app again from Finder.
 6. HC-15: one replug. Before unplugging, run `grep -hE 'port (input|output) (appeared|disappeared|renamed)' "$LOGS"*.log | tail -n 20` to get the ids at connect. Unplug, wait 5 s, replug, run Auto-connect, and run the same grep. Quote the disappeared and appeared lines for the EP-133's input and output with their ids. Use whichever polyfill the build has: `polyfill.js` tags its lines `[tauri-poc]` (32), the TS polyfill uses 15's format. Write the ids before and after, and whether they changed, in the Measurements block (R4).
 
 Evidence in this build. Until 44 and 17 land, the release `.app` logs only Rust, bridge and polyfill lines. With `polyfill.js`, those are the startup line (25), the `webview probe:` line, the `bridge 5s:` stats line (written every 5 s while the bridge is used) and the port transitions (32). With the TS polyfill, the probe line is 36's `bootstrap webmidi=<installed|native> isSecureContext=<bool> locks=<bool> ua=…` line, which replaces `webview probe:`, and the `bridge 5s:` line is gone (15). The bridge activity line is then 33's `lateness window` line, if 33 is in the build. The Studio's own debug log is off outside development (`apps/studio/src/api/debug-log.ts`). So HC-01 to HC-05 and HC-08 to HC-14 are evidenced by `UI`, `ear` or `file`, as the checklist's evidence column says. PLAN.md Phase 1's "the log file shows the evidence" is met by quoting the bridge and polyfill lines from this session. If you also want Studio log lines (connect ms, name count, read-back), run HC-01 to HC-05 once more under `pnpm tauri dev` and record them as a separate entry with build kind `tauri dev`. That is optional and does not replace the release run.

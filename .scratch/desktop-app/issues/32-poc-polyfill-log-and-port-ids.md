@@ -30,7 +30,7 @@ All code changes are in `apps/desktop/src-tauri/polyfill.js`, an unbundled scrip
    - A replug where midir keeps the id logs a disappeared and an appeared line on the same key. One where the id changes logs a disappeared line on the old key and an appeared line on the new one. Both need at least one poll while the device is unplugged, so a replug faster than one second can go unseen. HC-15 waits 5 s.
 3. Docs:
    - `apps/desktop/PLAN.md`, Phase 1 scope, the **Port ids** bullet: replace "Log the `midir` port ids on every poll" with logging each port transition (appear, disappear, rename) with its `midir` id and name. 04 leaves this line to this ticket.
-   - `apps/desktop/README.md`: wherever it says the polyfill's `[tauri-poc]` or `log()` lines go to `apps/studio/logs/ep133-debug.log` (11's dev section, 25's "Logs" section), say they go to `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log`, in dev and in release. The Studio's own debug log still uses the Vite route in dev until 44.
+   - `apps/desktop/README.md`: wherever it says the polyfill's `[tauri-poc]` or `log()` lines go to `apps/studio/logs/ep133-debug.log` (11's dev section, 25's "Logs" section), say they go to `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, in dev and in release. The Studio's own debug log still uses the Vite route in dev until 44.
 
 Verification. The POC polyfill has no test harness: it is a side-effecting IIFE that reads `window.__TAURI__` and starts timers as it loads (D4). The tested version of this behaviour is 15's factory. Here the check is a devtools console run in `pnpm tauri dev` (from `apps/desktop`), with no device needed, once the connect screen has listed ports (the poll starts at the first `requestMIDIAccess`). The polyfill looks up `window.__TAURI__.core.invoke` on every call, and `window.__TAURI__` is a plain writable property, so a wrapper can rewrite the `midi_ports` result:
 
@@ -59,8 +59,8 @@ Out of scope: the TS factory and its tests (15), the polyfill rewrite and its lo
 ## Acceptance criteria
 
 - [ ] `grep -nE '__ep133-debug-log|fetch\(' apps/desktop/src-tauri/polyfill.js` prints nothing
-- [ ] The console run above, in `pnpm tauri dev`, adds exactly these three lines to `EP-133 Studio.log`, in order: `port input appeared id=test-1 name="Fake In"`, `port input renamed id=test-1 name="Fake In" -> "Fake In 2"` and `port input disappeared id=test-1 name="Fake In 2"`, each tagged `[tauri-poc]`
-- [ ] After that run, `grep -c '\[tauri-poc\] port ' "$HOME/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log"` gives the same count before and after 60 idle seconds
-- [ ] The release `.app` from `pnpm tauri build`, started with no dev server, writes exactly one new `[tauri-poc] webview probe:` line to `EP-133 Studio.log`, plus one appeared line for each MIDI port present at its first `requestMIDIAccess`. The `bridge 5s:` line uses the same helper; 40 sees it with the device.
+- [ ] The console run above, in `pnpm tauri dev`, adds exactly these three lines to `koko.133studio.log`, in order: `port input appeared id=test-1 name="Fake In"`, `port input renamed id=test-1 name="Fake In" -> "Fake In 2"` and `port input disappeared id=test-1 name="Fake In 2"`, each tagged `[tauri-poc]`
+- [ ] After that run, `grep -c '\[tauri-poc\] port ' "$HOME/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log"` gives the same count before and after 60 idle seconds
+- [ ] The release `.app` from `pnpm tauri build`, started with no dev server, writes exactly one new `[tauri-poc] webview probe:` line to `koko.133studio.log`, plus one appeared line for each MIDI port present at its first `requestMIDIAccess`. The `bridge 5s:` line uses the same helper; 40 sees it with the device.
 - [ ] PLAN.md's Phase 1 **Port ids** bullet says each transition is logged, and the README no longer says the polyfill's lines go to `apps/studio/logs/ep133-debug.log`
 - [ ] `git diff --stat main` touches only `apps/desktop/src-tauri/polyfill.js`, `apps/desktop/PLAN.md` and `apps/desktop/README.md`

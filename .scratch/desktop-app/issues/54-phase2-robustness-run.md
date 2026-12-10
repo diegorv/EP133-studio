@@ -11,8 +11,8 @@ A person with the EP-133 and a Mac runs the "54 Phase 2 robustness" row of the R
 This is the device run of the finished Phase 2 bridge: the TS polyfill (36), the monotonic clock offset (46), per-port send failures (50), the lateness histogram (33) and QoS (58), with the Studio's page and Worker lines in the log file (44, which builds on 17). The checklist holds the items and their pass rules. This ticket sets the order, how each item is captured, which log lines are its evidence, and the follow-up triggers for the record-only items.
 
 Paths used below (the same as 52):
-- `APP` is `/Applications/EP-133 Studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (11).
-- `LOG` is `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log` (25). Its timestamps are UTC.
+- `APP` is `/Applications/koko.133studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (11).
+- `LOG` is `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (25). Its timestamps are UTC.
 - A capture is `tail -n 0 -F "$LOG" > /tmp/54-<name>.log` in a spare Terminal tab, stopped with Ctrl-C.
 
 What the log gives:
@@ -37,7 +37,7 @@ Before the run:
 2. Read 37's and 31's `## Comments`: which Phase 6 fix is in this build (a `Result: keep` line), or none (`Closed at gate:`, or `Result: revert`). It goes in the entry's notes and in the SPIKE_H3.md section.
 3. Read the checklist's HC-04 row. If it carries 26's expected-failure note for blob downloads and 45 is not in the build, the download half of HC-04 is recorded as `fail`, expected until 45, and does not block this ticket. The upload half must still pass (the same exception as 43).
 4. Read the checklist's Reference fixtures section for the read fixture (slot 099, with its SHA-256) and the standard pattern's name.
-5. Release `.app`. Quit every `pnpm tauri dev` and Vite dev server; `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing (a running dev build holds the single-instance socket, 23). From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/`. `codesign -dv "$APP"` prints `Signature=adhoc` (24); if it does not, stop: the build lacks 24.
+5. Release `.app`. Quit every `pnpm tauri dev` and Vite dev server; `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing (a running dev build holds the single-instance socket, 23). From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/koko.133studio.app" /Applications/`. `codesign -dv "$APP"` prints `Signature=adhoc` (24); if it does not, stop: the build lacks 24.
 6. One client only: no Chrome tab with the Studio, no EP Sample Tool, no other MIDI app. Mac on its power adapter, no other heavy apps. Do not run `caffeinate`, because HC-31 needs the Mac to sleep.
 7. Start the app from Finder, so QoS is on, as shipped. `LOG` must have this launch's `[desktop] bootstrap webmidi=installed …` line (36), 58's start-up line showing QoS on, and an `=== Studio loaded at tauri://localhost` line (44). If one is missing, stop: the build lacks a blocker.
 

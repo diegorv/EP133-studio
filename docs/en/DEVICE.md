@@ -10,7 +10,7 @@ What this project relies on, where each fact comes from, and how sure we are.
 
 ## Capabilities at a glance
 
-| Area | Fact | Source | What EP-133 Studio does |
+| Area | Fact | Source | What koko.133studio does |
 |------|------|--------|----------------|
 | Connection | USB-C port named `EP-133`, MIDI in and out | hardware | finds it automatically |
 | Connection | Also a class-compliant USB audio device: 2 in / 2 out, 48 kHz on macOS | hardware | the visualiser's sound module listens to it |
@@ -46,13 +46,13 @@ What this project relies on, where each fact comes from, and how sure we are.
 | Samples | Tempo sync accepts 60–180 BPM and 0.25–4 bars; anything else is refused with "range error", including the `sound.bpm` 0.0 that factory sounds carry | hardware | bounces fold into the range (50 BPM × 1 bar is sent as 100 BPM × 2 bars) |
 | Samples | Factory loops use `key` or `legato` mode with a loop over the sustained part and a shorter release (64–128) | hardware (backup) | auto loops switch a one-shot to `key` |
 | Samples | To put a sample on a pad: SOUND, choose the pad, then − / + until the screen shows its number | official (quick start) | shown after each upload |
-| Sequencer | Patterns per group, bars per pattern, projects: sources conflict | unknown | doesn't apply: EP-133 Studio sequences live over MIDI |
+| Sequencer | Patterns per group, bars per pattern, projects: sources conflict | unknown | doesn't apply: koko.133studio sequences live over MIDI |
 
-**Live MIDI versus the device's sequencer.** EP-133 Studio plays patterns from the computer, note by
+**Live MIDI versus the device's sequencer.** koko.133studio plays patterns from the computer, note by
 note. The EP-133's own sequencer limits (patterns, bars, song positions) don't apply, but its
 sound engine's do: voices, play modes and which pads listen on which channel.
 
-**EP-133 Studio's own limits:** 4/4 only; steps of 1/4, 1/8, 1/16, 1/32 or 8th/16th triplets; up to
+**koko.133studio's own limits:** 4/4 only; steps of 1/4, 1/8, 1/16, 1/32 or 8th/16th triplets; up to
 1,024 steps per pattern; 20–300 BPM; swing 50–75 %; MIDI notes 0–127 on channels 1–16.
 Timing comes from the computer; scheduling is drift-free (tested within 10 ms), but USB MIDI
 latency to the device hasn't been measured.
@@ -94,8 +94,8 @@ accepted. Note names use C4 = 60, so group A starts at C2.
 - The USB MIDI port is named **`EP-133`** (both input and output).
 - Pad presses go out on **channel 1** as note-on, with note-off sent as note-on velocity 0.
 - With pad velocity off (the default), presses are sent at a fixed **velocity 100**.
-- Switching projects, groups (A–D), or pads on the device emits unsolicited SysEx metadata frames (`F0 00 20 76 33 40 40 00 05 … F7`), which EP-133 Studio decodes to mirror the active hardware selection live.
-- With MIDI clock out enabled on the device, EP-133 sends 24 PPQN timing ticks (`0xf8`) and transport start/continue/stop (`0xfa`/`0xfb`/`0xfc`); EP-133 Studio tracks these to display live hardware BPM and transport state.
+- Switching projects, groups (A–D), or pads on the device emits unsolicited SysEx metadata frames (`F0 00 20 76 33 40 40 00 05 … F7`), which koko.133studio decodes to mirror the active hardware selection live.
+- With MIDI clock out enabled on the device, EP-133 sends 24 PPQN timing ticks (`0xf8`) and transport start/continue/stop (`0xfa`/`0xfb`/`0xfc`); koko.133studio tracks these to display live hardware BPM and transport state.
 - Notes sent *to* the device are not echoed back unless MIDI thru is on.
 
 ## Channels (official)
@@ -141,7 +141,7 @@ On hardware, a C3–G3 run on channel 2 played the bass *and* the group B pads a
   keys pad on channel 3, four-note chords from D3 to C4 played only the keys, with no
   drum pads firing on the shared note numbers.
 
-**Pads can be set over USB** (EP-133 Studio's `set_pad`, or *pad settings* in the visualiser): each
+**Pads can be set over USB** (koko.133studio's `set_pad`, or *pad settings* in the visualiser): each
 pad is a node in the file tree (`3200 + (project − 1) × 1000 + group × 100 + n`, with `n`
 counting the keypad from the top row: 7 8 9 = 1–3, 4 5 6 = 4–6, 1 2 3 = 7–9, . 0 ENTER =
 10–12), and its settings are a small JSON object that merges like a sample's: `sym` (the
@@ -187,7 +187,7 @@ pattern, made no audible change. That may be because no effect was selected, or 
 FX sends were at zero, or the firmware doesn't map those CCs; it hasn't been narrowed down.
 
 - Which effect is selected, and each pad's FX send (the →FX knob mode), aren't in the pad,
-  group or project settings readable over USB, so EP-133 Studio can't read or set them.
+  group or project settings readable over USB, so koko.133studio can't read or set them.
 - Turning the effect knobs on the device sends no MIDI, so the device can't tell us which
   controllers it uses.
 - When playback stops, the EP-133 sends "all sound off" (CC 120) on channels 2–12.

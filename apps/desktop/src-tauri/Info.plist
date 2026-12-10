@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>EP-133 Studio uses audio input to show live levels from the EP-133 or a microphone, and to record samples.</string>
+	<string>koko.133studio uses audio input to show live levels from the EP-133 or a microphone, and to record samples.</string>
 </dict>
 </plist>

@@ -1,4 +1,4 @@
-# Especificação de Refinamento Geral de Design e Refatoração da Arquitetura de UI do EP-133 Studio
+# Especificação de Refinamento Geral de Design e Refatoração da Arquitetura de UI do koko.133studio
 
 > [中文](../../architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | [English](../../en/architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | **Português (Brasil)**
 
@@ -18,7 +18,7 @@
 
 ## 1. Objetivos e Princípios de Design de Engenharia
 
-O objetivo deste projeto é refinar o EP-133 Studio, transformando-o de uma "ferramenta companheira de hardware que funciona" em **uma estação de trabalho de instrumento refinada, cuja sensação, visual e lógica de interação se aproximem de um Teenage Engineering EP-133 K.O. II real**. Não basta o painel da unidade principal ser uma reprodução fiel 1:1; o sequenciamento de batidas, a síntese de som, o gerenciamento de samples, o arranjo de Song e as configurações do dispositivo também precisam seguir a mesma linguagem de design industrial de precisão.
+O objetivo deste projeto é refinar o koko.133studio, transformando-o de uma "ferramenta companheira de hardware que funciona" em **uma estação de trabalho de instrumento refinada, cuja sensação, visual e lógica de interação se aproximem de um Teenage Engineering EP-133 K.O. II real**. Não basta o painel da unidade principal ser uma reprodução fiel 1:1; o sequenciamento de batidas, a síntese de som, o gerenciamento de samples, o arranjo de Song e as configurações do dispositivo também precisam seguir a mesma linguagem de design industrial de precisão.
 
 Para que a implementação não continue acumulando dívida histórica e fragmentação visual, toda mudança segue rigorosamente estes quatro princípios de engenharia:
 

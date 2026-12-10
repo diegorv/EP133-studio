@@ -4,11 +4,11 @@
 >
 > Nota: os textos de licença de terceiros citados abaixo são mantidos no original em inglês, para garantir a precisão jurídica.
 
-O código próprio do **EP-133 Studio** está sob a licença MIT em [LICENSE](../../LICENSE). Ele se baseia nos projetos open source abaixo.
+O código próprio do **koko.133studio** está sob a licença MIT em [LICENSE](../../LICENSE). Ele se baseia nos projetos open source abaixo.
 
 ## mcp-koii (base upstream)
 
-O **EP-133 Studio** evoluiu a partir de [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
+O **koko.133studio** evoluiu a partir de [benjaminr/mcp-koii](https://github.com/benjaminr/mcp-koii)
 (`koii studio`), incluindo a arquitetura original do servidor MCP, o parser compacto de notação de bateria/melodia,
 a integração SysEx com o hardware e o engine de síntese de som em 46,875 kHz, sob a licença MIT:
 
@@ -122,7 +122,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## Teenage Engineering
 
 EP-133 e K.O. II são marcas registradas da teenage engineering, que não fabrica nem endossa o
-EP-133 Studio. Os nomes dos sons de fábrica em `crates/koii-studio/assets/factory-sounds.json`
+koko.133studio. Os nomes dos sons de fábrica em `crates/koii-studio/assets/factory-sounds.json`
 foram lidos da tela do aparelho para que os patterns possam dar nome aos pads. O aparelho na tela
 do visualiser é desenhado em CSS para corresponder ao layout do hardware.
 

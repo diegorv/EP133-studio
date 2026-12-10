@@ -1,4 +1,4 @@
-# Notação de patterns do EP-133 Studio
+# Notação de patterns do koko.133studio
 
 > [English](../en/NOTATION.md) | [简体中文](../zh-CN/NOTATION.md) | **Português (Brasil)**
 

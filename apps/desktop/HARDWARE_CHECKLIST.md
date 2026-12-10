@@ -31,7 +31,7 @@ action in Chrome.
 
 | Id | Item | How to run it | Pass rule | Evidence |
 |---|---|---|---|---|
-| HC-06 | Production build: build the release `.app` as the desktop README says, copy it to `/Applications`, quit any dev server, start the app from Finder | Build with `pnpm tauri build`, follow `apps/desktop/README.md` to copy the `.app` to `/Applications`, quit any dev server, and start the app from Finder. Then run HC-01 in this build and check the log folder. | The Studio loads (no blank window), and HC-01 passes in this build. A log file appears in `~/Library/Logs/com.diegorv.koko.ep133-studio/` | log |
+| HC-06 | Production build: build the release `.app` as the desktop README says, copy it to `/Applications`, quit any dev server, start the app from Finder | Build with `pnpm tauri build`, follow `apps/desktop/README.md` to copy the `.app` to `/Applications`, quit any dev server, and start the app from Finder. Then run HC-01 in this build and check the log folder. | The Studio loads (no blank window), and HC-01 passes in this build. A log file appears in `~/Library/Logs/com.diegorv.koko.133studio/` | log |
 | HC-07 | Single instance: with HC-06's app running, run `open -n` on the bundle, then run the binary in `Contents/MacOS` directly | With HC-06's app running, run `open -n` on the installed `.app`, then run the binary under `Contents/MacOS` directly. Separately, start a `tauri dev` build next to the release app once and note its exit status. | Both second copies exit, and the first window comes to the front. A Dock or Finder relaunch is not evidence, because LaunchServices already deduplicates it. Record only: a dev build started next to it exits with status 0 | UI |
 
 ### Audio input
@@ -149,7 +149,7 @@ against about 32 KB/s in Chrome; upload at 32.1 KB/s; lateness of 2–4 ms mean 
 
 Where the log is:
 
-- `~/Library/Logs/com.diegorv.koko.ep133-studio/` once ticket 25 has landed.
+- `~/Library/Logs/com.diegorv.koko.133studio/` once ticket 25 has landed.
 - Before that, only `tauri dev` logs, to `apps/studio/logs/ep133-debug.log` through the Vite dev
   route.
 

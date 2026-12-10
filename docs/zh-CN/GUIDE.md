@@ -1,4 +1,4 @@
-# EP-133 Studio 工作台导览
+# koko.133studio 工作台导览
 
 > [English](../en/GUIDE.md) | **简体中文**
 
@@ -32,7 +32,7 @@
 
 ## Beat：节拍网格、真机面板镜像与音高条
 
-![EP-133 Studio 本地真机工作台：1:1 物理面板与多轨步进音序器](../../screenshots/zh-CN/overview.png)
+![koko.133studio 本地真机工作台：1:1 物理面板与多轨步进音序器](../../screenshots/zh-CN/overview.png)
 
 - **01 · EP-133 K.O. II**：1:1 交互式硬件面板，下方附带音高轨专用的 **Piano Strip（琴键条）**。软件与 AI 触发的打击垫会亮起**信号橙**（`#f15a22`），你在实体 EP-133 上拍打的垫子会亮起**青蓝**（`#5394b5`），同时实时镜像真机当前的工程、组别（A–D）、选中 Pad 及 MIDI Clock BPM。点击虚拟打击垫即可试听或查看参数。
 - **02 · 步进网格（Pattern Grid）**：支持在**网格（Grid）**、**文本记谱（Text）**和**五线谱（MusicXML）**之间无缝切换编辑——任一视图改动都会立即同步到其余视图。

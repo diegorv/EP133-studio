@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build the EP-133 Studio built-in CC0-1.0 + MIT Synth browser sample library.
+Build the koko.133studio built-in CC0-1.0 + MIT Synth browser sample library.
 
 Sources:
   - sfzinstruments/virtuosity_drums (CC0-1.0)

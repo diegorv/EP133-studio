@@ -11,8 +11,8 @@ A person with the EP-133 and a Mac runs the "43 TS polyfill smoke" row of the Ru
 What it proves. It is the first device run of 36's TypeScript polyfill (the `createWebMidi` factory from 15, built into `apps/desktop/dist/polyfill.js` and embedded in place of the deleted `src-tauri/polyfill.js`). HC-05's pattern playback sends timestamped notes through `midi_send` into the Rust scheduler, so it is also the device check of 21's move of the scheduler into `bridge-core` (21 hands that check to this ticket). Run it as soon as its blockers are on main, ideally before 46 lands. 46 changes the wire timestamps, and a failure on a build without 46 points at 36 or 21 only.
 
 Paths used below:
-- `LOGS` is `~/Library/Logs/com.diegorv.koko.ep133-studio/`. The active file is `EP-133 Studio.log`, rotated files sit next to it (25), so grep `"$LOGS"*.log`.
-- `APP` is `/Applications/EP-133 Studio.app` (11).
+- `LOGS` is `~/Library/Logs/com.diegorv.koko.133studio/`. The active file is `koko.133studio.log`, rotated files sit next to it (25), so grep `"$LOGS"*.log`.
+- `APP` is `/Applications/koko.133studio.app` (11).
 - `STUDIO_LOG` is `apps/studio/logs/ep133-debug.log`, where the Studio's debug log goes in dev through the Vite route.
 
 Before the run:
@@ -24,7 +24,7 @@ Before the run:
 
 The run:
 1. tauri dev. Make sure `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing, then run `pnpm tauri dev` from `apps/desktop`. Run HC-01 to HC-05 in order. Quit the app with ⌘Q and stop the dev command.
-2. Release `.app`. `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing again (a running dev build holds the single-instance socket, 23). From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/EP-133 Studio.app" /Applications/`. Start it from Finder and run HC-01 to HC-05 in order.
+2. Release `.app`. `lsof -nP -iTCP:5175 -sTCP:LISTEN` prints nothing again (a running dev build holds the single-instance socket, 23). From `apps/desktop`, run `pnpm tauri build`, then `rm -rf "$APP"` and `cp -R "src-tauri/target/release/bundle/macos/koko.133studio.app" /Applications/`. Start it from Finder and run HC-01 to HC-05 in order.
 
 HC-05 uses the standard pattern at 150 and at 179 BPM, Loop on, at least 1 min each, and passes when it is steady by ear with no dropped, doubled or bunched hats (03). The numbers and the Chrome A/B are 52's (HC-33, HC-34), not this run's.
 

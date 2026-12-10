@@ -101,7 +101,7 @@ function SidebarContent({
                 K.O. II
               </div>
               <div className="truncate font-mono text-[8.5px] uppercase tracking-[0.11em] text-te-muted">
-                EP-133 STUDIO
+                koko.133studio
               </div>
             </div>
           )}

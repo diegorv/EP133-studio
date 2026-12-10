@@ -1,4 +1,4 @@
-# EP-133 Studio Web-First (Browser-Only Primary Edition) Technical Architecture
+# koko.133studio Web-First (Browser-Only Primary Edition) Technical Architecture
 
 > [中文](../../architecture/WEB_FIRST_ARCHITECTURE.md) | **English** | [Português (Brasil)](../../pt-BR/architecture/WEB_FIRST_ARCHITECTURE.md)
 
@@ -10,7 +10,7 @@
 
 ## 1. Background and Three-Phase Product Positioning
 
-EP-133 Studio targets the Teenage Engineering EP-133 K.O. II (and the EP-1320 / EP-40 family that shares the same protocol). It is released under the **MIT open-source license** (not affiliated with the manufacturer) and evolves in the following three phases, driven by beginner-friendly learning, hardware co-operation, and browser-only engineering:
+koko.133studio targets the Teenage Engineering EP-133 K.O. II (and the EP-1320 / EP-40 family that shares the same protocol). It is released under the **MIT open-source license** (not affiliated with the manufacturer) and evolves in the following three phases, driven by beginner-friendly learning, hardware co-operation, and browser-only engineering:
 
 1. **Phase 1 (Core features: a complete browser-only device companion and hardware-free workbench)**
    - Works out of the box without hardware: ships 222 CC0-1.0 / MIT licensed samples and 5 48-Pad kits, with in-browser beat programming, auditioning, M/S mixing, and MIDI / MusicXML export.

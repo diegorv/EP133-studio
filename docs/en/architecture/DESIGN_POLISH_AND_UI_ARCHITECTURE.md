@@ -1,4 +1,4 @@
-# EP-133 Studio Overall Design Polish and UI Architecture Refactor Specification
+# koko.133studio Overall Design Polish and UI Architecture Refactor Specification
 
 > [中文](../../architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | **English** | [Português (Brasil)](../../pt-BR/architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md)
 
@@ -18,7 +18,7 @@
 
 ## 1. Goals and Engineering Design Principles
 
-The goal of this project is to polish EP-133 Studio from a "usable hardware companion tool" into **a refined instrument workstation whose feel, visuals and interaction logic come close to a real Teenage Engineering EP-133 K.O. II**. Not only must the main unit panel itself be a 1:1 faithful reproduction; beat sequencing, sound synthesis, sample management, Song arrangement and device settings must also carry through the same precise industrial design language.
+The goal of this project is to polish koko.133studio from a "usable hardware companion tool" into **a refined instrument workstation whose feel, visuals and interaction logic come close to a real Teenage Engineering EP-133 K.O. II**. Not only must the main unit panel itself be a 1:1 faithful reproduction; beat sequencing, sound synthesis, sample management, Song arrangement and device settings must also carry through the same precise industrial design language.
 
 To keep the implementation from accumulating further legacy debt and visual fragmentation, every change strictly follows these four engineering principles:
 
