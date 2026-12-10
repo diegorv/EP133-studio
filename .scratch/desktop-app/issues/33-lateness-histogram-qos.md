@@ -1,6 +1,6 @@
 # 33: Lateness histogram in bridge-core, logged from Rust
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 4 · **Plan refs:** D7, Phase 2, Phase 7
 
@@ -52,10 +52,46 @@ Out of scope: QoS and its toggle (58), the monotonic clock and the wire rename (
 
 ## Acceptance criteria
 
-- [ ] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes with the tests above. The `late_on_arrival` and `send` tests fail when run against 21's `send_batch` and `drain_due`
-- [ ] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core -e normal --prefix none | tail -n +2 | grep -iE '^(tauri|midir|log)( |-)'` prints nothing. `tail -n +2` drops the root line, whose path contains `src-tauri`
-- [ ] `grep -n 'mem::take' apps/desktop/src-tauri/src/main.rs` prints nothing, and `run_scheduler` has no `log` macro call
-- [ ] In the stats thread, the outputs lock is held only for the roll and the session copy. No formatting and no `log` call happens while it is held
+- [x] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes with the tests above. The `late_on_arrival` and `send` tests fail when run against 21's `send_batch` and `drain_due`
+- [x] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core -e normal --prefix none | tail -n +2 | grep -iE '^(tauri|midir|log)( |-)'` prints nothing. `tail -n +2` drops the root line, whose path contains `src-tauri`
+- [x] `grep -n 'mem::take' apps/desktop/src-tauri/src/main.rs` prints nothing, and `run_scheduler` has no `log` macro call
+- [x] In the stats thread, the outputs lock is held only for the roll and the session copy. No formatting and no `log` call happens while it is held
 - [ ] `pnpm tauri dev` from `apps/desktop`, connected through the Studio's connection menu to the EP-133, or to an IAC Driver bus enabled in Audio MIDI Setup when no device is at hand, with a pattern playing for at least 15 s: the log file from 25 gets a `lateness window` and a `lateness session` line every 5 s, naming `wake`, `send`, `late_on_arrival` and `ipc`. With playback stopped, no new `timing` lines appear for 30 s. In the devtools console, `await window.__TAURI__.core.invoke("midi_stats")` returns `window` and `session`, and two calls in a row return the same session count while nothing plays
 - [ ] If `polyfill.js` exists: `grep -n 'midi_stats\|lateText' apps/desktop/src-tauri/polyfill.js` prints nothing, and the `bridge 5s:` line still appears in the log while playing
-- [ ] The README "Logs" section describes the `timing` lines and the four series
+- [x] The README "Logs" section describes the `timing` lines and the four series
+
+## Comments
+
+Review notes from the earlier passes, recorded for ticket 52 (it reads the `send` p99):
+
+- `drain_due` used to measure every entry of one call against a single `now`, so a burst under-reported its later entries. The new `send` series fixes that with a fresh clock read per entry (`clock: &mut impl FnMut() -> Instant` passed by `run_scheduler` and `midi_send` as `Instant::now`). `wake` keeps the single `now` of the drain by design, because it is the scheduler thread's wake time and so compares with the POC's `late`.
+- Entries drained by the leading drain in `send_batch` (21's ordering fix) were counted in `stats.scheduled`. In the new series they are counted in both `wake` and `send`, per the ticket; `a_batch_leading_drain_records_wake_and_send` pins that.
+
+What this pass verified:
+
+- `cargo test --locked -p bridge-core`: 19 passed. Fail-first was seen as a compile failure before the types existed, and the two ticket-critical tests were then run against 21's semantics (`drain_due` recording one `now` for every entry, `send_batch` not recording `late_on_arrival`): `wake_uses_the_drain_now_and_send_a_fresh_clock_read_per_entry` failed with `send` total 6000 vs 6500, `late_on_arrival_records_only_past_timed_messages` failed with count 0 vs 1.
+- The four behaviours 21 left untested were pinned first, then each was shown to fail under one targeted mutation: `drain_continues_past_a_failing_output` (stop on the first sink error), `an_entry_due_exactly_now_is_sent` (`>=` in the due check), `equal_deadlines_keep_send_order` (reversed sequence tie-break), `an_immediate_send_error_does_not_stop_the_batch` (return early on send error).
+- `cargo test --locked --workspace`: 19 bridge-core + 3 app tests pass; `cargo tree` for bridge-core prints no tauri/midir/log line; `grep mem::take` in `main.rs` prints nothing; `run_scheduler` has no `log` call (the `timing` calls are in `run_stats`).
+- `pnpm tauri dev` from `apps/desktop` left on the connect screen with nothing connected and no MIDI sent: the app started cleanly and wrote no `timing` line for 30 s. The device was never connected and nothing was sent, per this ticket's safety rules.
+
+Reasoned but not tested (the stats thread in `main.rs` has no test):
+
+| Path | Exercised or reasoned |
+| --- | --- |
+| Idle window logs nothing | reasoned: `roll()` returns four empty snapshots, `SeriesSet::is_empty()` is true, `run_stats` continues without logging. Also observed for 30 s in the dev run. |
+| A window with samples in one series only | reasoned: `is_empty` is an OR of the four counts, and `summary_line` prints `n=0` for the other three (the string test covers an `n=0` series). |
+| Lock held only for roll + session copy | reasoned by inspection: `run_stats` drops the guard at the end of its `let (window, session) = { ... };` block; both `log::info!` calls run after it. |
+| First tick before any MIDI | reasoned: the loop sleeps `STATS_MS` before its first roll, so the first tick sees an empty window. |
+| App quitting while the thread sleeps | reasoned: the thread is detached; process exit ends it, and a sleeping thread cannot hold `run` open. |
+
+Interleavings:
+
+- `midi_stats`/`run_stats`, `run_scheduler` and `midi_send` all serialize on the same `Mutex<Outputs>`. Samples are added under it, so a roll cannot tear a sample and cannot run between a drain's `wake` and `send` entries: the whole `drain_due` loop holds the lock, so both samples of one drain land in the same window.
+- The stats thread's roll and session copy are one critical section, so no sample can land in the session without also landing in the rolled window or vice versa.
+- `midi_send` records `ipc` and runs the batch under the same lock, so `ipc` and the batch's `late_on_arrival`/`wake`/`send` samples share one window.
+
+Remaining checks for the author (a connected EP-133 or an IAC bus was not used here):
+
+- Connect to the EP-133 or an IAC Driver bus, play a pattern for at least 15 s, and confirm the log gets `lateness window` and `lateness session` lines every 5 s naming all four series; also confirm `bridge 5s:` still appears and that `midi_stats` from devtools returns `window`/`session` with a stable session count between two calls while stopped.
+- The acceptance box for that hardware run, and the `bridge 5s:` half of the polyfill box, stay unticked for that reason. The polyfill grep half passed.
+
