@@ -185,7 +185,7 @@ same ports.
 
 | Item | Decision |
 |---|---|
-| "Save as" | **Studio (generic):** `components/ui/download.ts` uses the standard `showSaveFilePicker` when it exists, and falls back to `<a download>` otherwise. Chrome gains a real "Save as". **Picker first:** it is opened at the click, before the device job runs, because Chrome only allows it during transient user activation ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)). A backup capture takes minutes, and the sample downloads and a backup wait for a device read first. So the user picks the destination, then the job runs, then the file is written. Cancelling the picker cancels the job before it touches the device. **Desktop:** the polyfill supplies `showSaveFilePicker` with `dialog.save()` and `fs.writeFile()`. **Backups:** marked saved only after the write succeeds. |
+| "Save as" | **Studio (generic):** `components/ui/download.ts` uses the standard `showSaveFilePicker` when it exists, and falls back to `<a download>` otherwise. Chrome gains a real "Save as". **Picker first:** it is opened at the click, before the device job runs, because Chrome only allows it during transient user activation ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)). For a backup it opens in the "Backup device" click itself ([ADR-0001](../../docs/adr/0001-backup-save-flow.md)). A backup capture takes minutes, and the sample downloads and a backup wait for a device read first. So the user picks the destination, then the job runs, then the file is written. Cancelling the picker cancels the job before it touches the device. **Desktop:** the polyfill supplies `showSaveFilePicker` with `dialog.save()` and `fs.writeFile()`. **Backups:** marked saved only after the write succeeds, and protected only then. A failed write says "Backup not saved"; a failed device check says the backup was saved but not verified (ADR-0001). |
 | Port changes | CoreMIDI notifications through the `coremidi` crate replace the one-second poll. |
 | Drag and drop | Turn off Tauri's native drag-and-drop handler. The window is built in Rust (`main.rs`, `WebviewWindowBuilder`), and `app.windows` in the config is empty. So this is `.disable_drag_drop_handler()` on the builder; a `dragDropEnabled` config key would be ignored. The page then receives real `File` objects, which `SampleLibrary.tsx` already reads. |
 
@@ -579,12 +579,16 @@ otherwise. That covers both blanket messages, in `browser-transport.ts` and in t
 **5c. "Save as".**
 - `download.ts` uses `showSaveFilePicker` when it exists, and `<a download>` otherwise.
 - The picker opens at the click, before the device job, and the bytes are written once the job
-  finishes (D6).
+  finishes (D6). For a backup it opens inside the "Backup device" click, before the capture
+  ([ADR-0001](../../docs/adr/0001-backup-save-flow.md)).
 - `downloadAsset` takes a `Promise<BinaryAsset>`, so the device job has already started when the
   helper runs. Picker-first needs the helper to take a function that starts the job instead.
-- Cancelling the picker cancels the job.
-- The backup flow calls `protectSavedBackup` only after the write succeeds.
-- If the write fails, the backup stays unprotected and the Studio says so.
+- Cancelling the picker cancels the job. For a backup, no capture starts and nothing is written;
+  D6 records what Chrome leaves at the destination.
+- The backup flow calls `protectSavedBackup` only after the write succeeds. A failed check reports
+  the backup as saved but unverified, not as a failed backup.
+- If the write fails, the backup stays unprotected and the Studio says so (the save helper's
+  "Couldn’t save the file", then "Backup not saved").
 - The desktop polyfill supplies `showSaveFilePicker`:
   - `createWritable` → `write` → `close`, the subset the Studio uses;
   - it is backed by `dialog.save()` and `fs.writeFile()`;
@@ -603,7 +607,8 @@ otherwise. That covers both blanket messages, in `browser-transport.ts` and in t
 **Acceptance:**
 
 - The Studio tests pass.
-- In Chrome, "Save as" opens the native picker for a sample and for a backup.
+- In Chrome, "Save as" opens the native picker for a sample and for a backup (for a backup, in the
+  "Backup device" click; [ADR-0001](../../docs/adr/0001-backup-save-flow.md)).
 - Cancelling the picker starts no device job.
 - In the desktop app, the same flows open the macOS save panel.
 - H2 recorded, and the warning appears when Chrome talks to the device while the desktop app is
@@ -657,7 +662,7 @@ is the real check.
 | R7 | Changing the bundle identifier moves the webview's storage, and with it the OPFS backup checkpoints. | Data loss. An unbundled dev binary probably does not share that storage with the `.app` either (unverified). | Fix the identifier in phase 1 and never change it. |
 | R8 | WKWebView coalesces the Worker's `setTimeout(6)`, so the gap is in the browser engine and cannot be fixed from `apps/desktop`. | The 8–14% gap stays (−14% read, −10% read-back, −8% upload). H3 reads one sample, so it does not cover the upload path. | H3. The gap is accepted in that case. |
 | R9 | Upstream declines the generic Studio changes. | The fork carries them as patches. | Small, separate, tested commits (phase 5). The desktop app only loses "Save as" without 5c. |
-| R10 | Picking the destination before a minutes-long backup feels wrong in use. | A UX regression in Chrome. The `<a download>` fallback would also bring back the false "backup complete": `protectSavedBackup` runs right after `downloadBlob` today, before anything is known to be written. | Phase 5 hardware run. If it does, keep the picker only for short downloads and let backups fall back to `<a download>`. |
+| R10 | Picking the destination before a minutes-long backup feels wrong in use. | A UX regression in Chrome. Option (c) would bring back the false "backup complete": `protectSavedBackup` runs right after `downloadBlob` today, before anything is known to be written. | Phase 5 hardware run. Option (a) is chosen now, and [ADR-0001](../../docs/adr/0001-backup-save-flow.md) records the flow and the reopen condition. If the run says it feels wrong, reopen 16 with that evidence before Phase 5 closes. |
 
 ### Hardware spikes
 

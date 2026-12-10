@@ -56,10 +56,10 @@ The stage ends at `done` and the toast says "Device backup complete." even if no
 
 ## Acceptance criteria
 
-- [ ] `docs/adr/0001-backup-save-flow.md` (or the next free number) exists. It covers the options, the 0-byte and overwrite risk with the spec link, the chosen option and its flow, whether it applies to the desktop app, and the reopen condition tied to 51
-- [ ] In `apps/desktop/PLAN.md`, D6's "Save as" row, 5c, the Phase 5 acceptance and R10 all describe the chosen backup flow and link the ADR. `grep -n "Cancelling the picker" apps/desktop/PLAN.md` shows no line that claims something the chosen flow does not do for backups
-- [ ] 29's "Every option" part and the chosen option's section match the ADR's flow
-- [ ] Doc only: no file under `apps/studio`, `apps/desktop/src-tauri` or `crates` changes
+- [x] `docs/adr/0001-backup-save-flow.md` (or the next free number) exists. It covers the options, the 0-byte and overwrite risk with the spec link, the chosen option and its flow, whether it applies to the desktop app, and the reopen condition tied to 51
+- [x] In `apps/desktop/PLAN.md`, D6's "Save as" row, 5c, the Phase 5 acceptance and R10 all describe the chosen backup flow and link the ADR. `grep -n "Cancelling the picker" apps/desktop/PLAN.md` shows no line that claims something the chosen flow does not do for backups
+- [x] 29's "Every option" part and the chosen option's section match the ADR's flow
+- [x] Doc only: no file under `apps/studio`, `apps/desktop/src-tauri` or `crates` changes
 
 ## Open questions
 
@@ -81,3 +81,4 @@ The stage ends at `done` and the toast says "Device backup complete." even if no
 ## Comments
 
 - Author's decision (2026-12-10): option (a), picker first, decided now rather than after a timed backup. The ADR keeps the reopen condition tied to 51's R10 verdict. The choice was the human part; the ADR, the PLAN.md edits and the check of 29 are agent work, so the status is now `ready-for-agent`.
+- Agent (2026-12-10): wrote `docs/adr/0001-backup-save-flow.md` for option (a), updated D6, 5c, the Phase 5 acceptance and R10 in `apps/desktop/PLAN.md`, and checked 29 against the ADR (matches, no change); 03's HC-25 to HC-27 and 51 read correctly with option (a).
