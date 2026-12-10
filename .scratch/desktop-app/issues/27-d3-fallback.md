@@ -1,6 +1,6 @@
 # 27: Gated: the D3 secure-context fallback, re-probed until every item passes
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 **Kind:** task · **Size:** M · **Wave:** 3 · **Plan refs:** Phase 0, Phase 1, D1, D3, R1, R7, R9
 
@@ -76,7 +76,7 @@ Out of scope: the hand checks on the fallback build (40 runs the final build); m
 
 ## Acceptance criteria
 
-- [ ] The gate is applied: this file is `wontfix` with a `Closed at gate: … — evidence: …` comment, or `needs-info` with a comment naming the open question or the failing rows, or one branch is built
+- [x] The gate is applied: this file is `wontfix` with a `Closed at gate: … — evidence: …` comment, or `needs-info` with a comment naming the open question or the failing rows, or one branch is built
 - [ ] If built: `SPIKE_PROD_BUILD.md` has the re-run section, and every row matches its expected value, including `randomUUID` and OPFS in the module Worker, the second lock request (`null`) and the no-device connect message
 - [ ] Polyfill: the new `isSecureContext` false test was seen failing before the guard change. `pnpm --filter @ep133/studio exec vitest run src/api/__tests__/browser-transport.test.ts`, `pnpm test:studio`, `pnpm --filter @ep133/studio typecheck` and `pnpm lint:studio` pass from the repo root
 - [ ] Polyfill: `git show --stat <studio commit>` lists only files under `apps/studio/`, and `git show <studio commit> | grep -i tauri` prints nothing
@@ -88,3 +88,9 @@ Out of scope: the hand checks on the fallback build (40 runs the final build); m
 ## Open questions
 
 - D3, only if 13's outcome is localhost: do you accept tauri-plugin-localhost? It keeps the Studio unchanged. The costs: the plugin's "considerable security risks" warning; a loopback HTTP server that any local process can read; the port becomes part of the storage origin forever (R7); an app manifest makes every command need a permission in two capability files; and a process that takes the port first would get the webview and its IPC grants, which the ownership check closes. If yes, name the port (suggestion: one in 1024–49151 that `lsof -i :<port>` shows free and IANA lists as unassigned, never 49152 and up, the macOS ephemeral range) and say whether the ownership check may be skipped. If no, this ticket takes the Studio-change row of the gate.
+
+## Comments
+
+- Closed at gate: 13's D3 outcome is none. `tauri://localhost` is a secure context on the page and in the Worker, the lock request is granted, and `crypto.randomUUID` and OPFS work in both scopes, so no fallback is needed — evidence: [SPIKE_PROD_BUILD.md, "D3 outcome"](../../../apps/desktop/SPIKE_PROD_BUILD.md#d3-outcome).
+- The D3 open question below needs no answer, because the outcome is not localhost.
+- The one row of 13's probe that failed, `navigator.mediaDevices`, is outside this ticket: 24 owns the follow-up (see the note).

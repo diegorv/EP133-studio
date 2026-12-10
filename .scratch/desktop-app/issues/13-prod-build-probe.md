@@ -1,6 +1,6 @@
 # 13: Phase 0 spike: probe the release .app and choose the D3 outcome
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** spike · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 0, D3, D6, R1, R2
 
