@@ -1,4 +1,7 @@
 # Avaliação Completa e Plano de Redesign da UI do koko.133studio (STUDIO_UI_REDESIGN_PLAN)
+
+> **Documento do upstream.** Tradução de um documento escrito para o [EP-133 Studio](https://github.com/Loosand/EP133-studio), de Loosand, mantida aqui como registro do design dele. Descreve os planos do upstream, não os deste fork, e alguns caminhos e links citados (como `apps/site` e o workflow de deploy na Vercel) não existem mais neste repositório.
+
 > [中文](../../architecture/STUDIO_UI_REDESIGN_PLAN.md) | [English](../../en/architecture/STUDIO_UI_REDESIGN_PLAN.md) | **Português (Brasil)**
 
 > **Escopo do documento**: este é um **relatório de avaliação do estado atual e plano de implementação em fases**, voltado à execução de engenharia. O tom visual de todo o site, o orçamento de cores, a profundidade espacial e as linhas vermelhas de design seguem integralmente o [DESIGN.md](../../../DESIGN.md) da raiz; para o registro de migração da base, veja [DESIGN_POLISH_AND_UI_ARCHITECTURE.md](./DESIGN_POLISH_AND_UI_ARCHITECTURE.md).

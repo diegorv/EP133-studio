@@ -1,5 +1,7 @@
 # Especificação de Refinamento Geral de Design e Refatoração da Arquitetura de UI do koko.133studio
 
+> **Documento do upstream.** Tradução de um documento escrito para o [EP-133 Studio](https://github.com/Loosand/EP133-studio), de Loosand, mantida aqui como registro do design dele. Descreve os planos do upstream, não os deste fork, e alguns caminhos e links citados (como `apps/site` e o workflow de deploy na Vercel) não existem mais neste repositório.
+
 > [中文](../../architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | [English](../../en/architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | **Português (Brasil)**
 
 - Data do documento: 2026-11-30

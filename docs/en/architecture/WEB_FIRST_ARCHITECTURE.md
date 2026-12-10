@@ -1,5 +1,7 @@
 # koko.133studio Web-First (Browser-Only Primary Edition) Technical Architecture
 
+> **Upstream document.** Translated from a document written for [EP-133 Studio](https://github.com/Loosand/EP133-studio) by Loosand, and kept here as a record of its design. It describes upstream's plans, not this fork's, and some paths and links it names (such as `apps/site` and the Vercel deploy workflow) no longer exist in this repository.
+
 > [中文](../../architecture/WEB_FIRST_ARCHITECTURE.md) | **English** | [Português (Brasil)](../../pt-BR/architecture/WEB_FIRST_ARCHITECTURE.md)
 
 - Document date: 2026-11-30

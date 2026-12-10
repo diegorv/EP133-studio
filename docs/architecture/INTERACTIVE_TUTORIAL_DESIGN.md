@@ -1,5 +1,7 @@
 # EP-133 交互式教程与 AI 硬件联动技术方案
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 - 文档日期：2026-11-29
 - 关联架构：[WEB_FIRST_ARCHITECTURE.md](./WEB_FIRST_ARCHITECTURE.md) · [OFFICIAL_TUTORIAL_MODULE_ARCHITECTURE.md](./OFFICIAL_TUTORIAL_MODULE_ARCHITECTURE.md)
 - 目标模块：`packages/hardware/`、`apps/studio/`（Tutorials / AI Coach）

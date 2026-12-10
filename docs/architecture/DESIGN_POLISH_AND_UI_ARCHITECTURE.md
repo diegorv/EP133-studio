@@ -1,5 +1,7 @@
 # koko.133studio 整体设计打磨与 UI 架构重构规范
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 - 文档日期：2026-11-30
 - 适用仓库：[Loosand / EP133-studio](https://github.com/Loosand/EP133-studio)
 - 参考物料目录：`.local/ko2-reference/`（本地参考物料，已在 `.gitignore` 排除，含 Teenage Engineering 官方 EP-133 K.O. II 4K 硬件摄影图、402 个官方 SVG、EP Sample Tool 界面与计算样式、OS 2.5 操作矩阵与段码屏规范）

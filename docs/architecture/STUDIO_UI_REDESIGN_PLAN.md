@@ -1,5 +1,7 @@
 # koko.133studio UI 全面评估与重构规划（STUDIO_UI_REDESIGN_PLAN）
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 > **文档定位**：本文是面向工程落地的**现状评估报告与分阶段实施规划**。全站视觉基调、色彩预算、空间深度与设计红线一律遵循根目录 [DESIGN.md](../../DESIGN.md)；基础底座工程迁移记录参见 [DESIGN_POLISH_AND_UI_ARCHITECTURE.md](./DESIGN_POLISH_AND_UI_ARCHITECTURE.md)。
 
 ---

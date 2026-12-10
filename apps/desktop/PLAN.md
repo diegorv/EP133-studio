@@ -13,7 +13,7 @@ Versions the plan was checked against: `tauri` 2.13.0, `midir` 0.11.2 (which dep
 
 | Question | Decision |
 |---|---|
-| Where the app lives | In the fork (`diegorv/EP133-studio`), built so that it could be proposed upstream later. |
+| Where the app lives | In the fork (`diegorv/koko.133studio`), built so that it could be proposed upstream later. |
 | Who installs it | Only the author. |
 | Platforms | macOS only. |
 

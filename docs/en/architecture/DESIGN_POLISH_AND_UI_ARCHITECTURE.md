@@ -1,5 +1,7 @@
 # koko.133studio Overall Design Polish and UI Architecture Refactor Specification
 
+> **Upstream document.** Translated from a document written for [EP-133 Studio](https://github.com/Loosand/EP133-studio) by Loosand, and kept here as a record of its design. It describes upstream's plans, not this fork's, and some paths and links it names (such as `apps/site` and the Vercel deploy workflow) no longer exist in this repository.
+
 > [中文](../../architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md) | **English** | [Português (Brasil)](../../pt-BR/architecture/DESIGN_POLISH_AND_UI_ARCHITECTURE.md)
 
 - Document date: 2026-11-30

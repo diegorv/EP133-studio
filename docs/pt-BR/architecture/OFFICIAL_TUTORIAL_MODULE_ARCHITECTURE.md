@@ -1,5 +1,7 @@
 # Planejamento de arquitetura do módulo de tutorial interativo oficial 1:1 do EP-133
 
+> **Documento do upstream.** Tradução de um documento escrito para o [EP-133 Studio](https://github.com/Loosand/EP133-studio), de Loosand, mantida aqui como registro do design dele. Descreve os planos do upstream, não os deste fork, e alguns caminhos e links citados (como `apps/site` e o workflow de deploy na Vercel) não existem mais neste repositório.
+
 > [中文](../../architecture/OFFICIAL_TUTORIAL_MODULE_ARCHITECTURE.md) | [English](../../en/architecture/OFFICIAL_TUTORIAL_MODULE_ARCHITECTURE.md) | **Português (Brasil)**
 
 - Data do documento: 2026-11-30

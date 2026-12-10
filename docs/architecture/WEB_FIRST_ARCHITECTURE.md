@@ -1,5 +1,7 @@
 # koko.133studio Web-First（纯浏览器主力版）技术架构文档
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 - 文档日期：2026-11-30
 - 适用仓库：[Loosand / EP133-studio](https://github.com/Loosand/EP133-studio)
 - 演进说明：本文在前期的双壳设计基础上，将**纯网页版（`/studio`）确定为唯一的官方交付目标**；外部 Agent（Codex / Claude Code / Cursor）接入改由轻量级 **Cloudflare Workers + Durable Objects Remote MCP 中继（`apps/mcp-relay`）** 经 WebSocket 直连浏览器工作台承接。随着正式域名上线与 Remote MCP 验证通过，旧本地 Rust 后端 `apps/server/` 及前端双模式入口已正式退役。

@@ -1,5 +1,7 @@
 # EP-133 1:1 官方交互教程模块架构规划
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 - 文档日期：2026-11-30
 - 文档状态：P0–P3 核心实现已完成（`STUDIO_UI_REDESIGN_PLAN.md` 底层原语合入后接入，P4 待后续扩展）
 - 适用模块：`packages/ui/`、`packages/hardware/`、`apps/studio/`、`docs/.local/ep133-reference/`

@@ -1,4 +1,7 @@
 # 03 · Shell and Four Workbenches: Detailed Polish Spec
+
+> **Upstream document.** Translated from a document written for [EP-133 Studio](https://github.com/Loosand/EP133-studio) by Loosand, and kept here as a record of its design. It describes upstream's plans, not this fork's, and some paths and links it names (such as `apps/site` and the Vercel deploy workflow) no longer exist in this repository.
+
 > [中文](../../../architecture/design-polish/03-WORKBENCHES-AND-SHELL-SPEC.md) | **English** | [Português (Brasil)](../../../pt-BR/architecture/design-polish/03-WORKBENCHES-AND-SHELL-SPEC.md)
 
 - Parent master plan: [DESIGN_POLISH_AND_UI_ARCHITECTURE.md](../DESIGN_POLISH_AND_UI_ARCHITECTURE.md)

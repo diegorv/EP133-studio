@@ -1,5 +1,7 @@
 # 03 · 壳层与四大工作台精细化打磨规范
 
+> **上游文档。** 本文为 Loosand 的 [EP-133 Studio](https://github.com/Loosand/EP133-studio) 撰写，在此作为其设计记录保留。它描述的是上游项目的规划，而非本 fork 的规划；文中提到的部分路径和链接（如 `apps/site` 与 Vercel 部署工作流）在本仓库中已不存在。
+
 - 所属总纲：[DESIGN_POLISH_AND_UI_ARCHITECTURE.md](../DESIGN_POLISH_AND_UI_ARCHITECTURE.md)
 - 对应阶段：**Phase 1（壳层与基准）→ Phase 2（节拍）→ Phase 3（音色）→ Phase 4（编曲 / 设备 / 收口）**
 

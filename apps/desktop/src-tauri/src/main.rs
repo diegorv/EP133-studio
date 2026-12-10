@@ -1,4 +1,4 @@
-// EP-133 Studio in a Tauri window. WKWebView has no Web MIDI, so polyfill.js implements the subset
+// koko.133studio: the Studio in a Tauri window. WKWebView has no Web MIDI, so polyfill.js implements the subset
 // the Studio uses on top of these midir commands.
 
 mod midi_notifications;

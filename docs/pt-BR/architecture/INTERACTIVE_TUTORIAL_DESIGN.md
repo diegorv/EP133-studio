@@ -1,4 +1,7 @@
 # Design técnico do tutorial interativo do EP-133 e da integração entre IA e hardware
+
+> **Documento do upstream.** Tradução de um documento escrito para o [EP-133 Studio](https://github.com/Loosand/EP133-studio), de Loosand, mantida aqui como registro do design dele. Descreve os planos do upstream, não os deste fork, e alguns caminhos e links citados (como `apps/site` e o workflow de deploy na Vercel) não existem mais neste repositório.
+
 > [中文](../../architecture/INTERACTIVE_TUTORIAL_DESIGN.md) | [English](../../en/architecture/INTERACTIVE_TUTORIAL_DESIGN.md) | **Português (Brasil)**
 
 - Data do documento: 2026-11-29
