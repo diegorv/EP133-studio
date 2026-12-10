@@ -242,11 +242,19 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
-        // Defaults kept: Stdout, the LogDir file under ~/Library/Logs/<identifier>/, its format and
-        // UTC timestamps. KeepSome renames a full file to koko.133studio_<date>.log instead of
-        // deleting it, so a hardware run keeps its evidence.
+        // Same targets as the defaults (Stdout and the LogDir file under ~/Library/Logs/<identifier>/),
+        // with the file name set. The plugin builds the active path with `Path::with_extension("log")`,
+        // so the default name `koko.133studio` would collapse to `koko.log`; with the `.log` suffix
+        // included the file stays `koko.133studio.log`. KeepSome renames a full file to
+        // koko.133studio.log_<date>.log instead of deleting it, so a hardware run keeps its evidence.
         .plugin(
             tauri_plugin_log::Builder::new()
+                .targets([
+                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
+                    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
+                        file_name: Some("koko.133studio.log".into()),
+                    }),
+                ])
                 .level(log::LevelFilter::Info)
                 .max_file_size(LOG_MAX_BYTES)
                 .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))

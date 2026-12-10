@@ -401,10 +401,11 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - `NSMicrophoneUsageDescription`.
 - An icon from `tauri icon`.
 - **Minimum logging, so this phase can be verified.**
-  - `tauri-plugin-log` with its default LogDir target writes the log file to
-    `~/Library/Logs/com.diegorv.koko.133studio/`: 5 MB per file, and a full file is renamed to
-    `koko.133studio_<date>.log`, keeping the newest five. The plugin's `with_extension` makes the
-    active file `koko.log`, not `koko.133studio.log`.
+  - `tauri-plugin-log` with a LogDir target writes the log file to
+    `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`: 5 MB per file, and a full file is
+    renamed to `koko.133studio.log_<date>.log`, keeping the newest five. The file name is set
+    explicitly, because the plugin's `with_extension("log")` would turn the default name into
+    `koko.log`.
   - The POC polyfill's probe line goes to it through the `log_lines` command instead of the Vite
     endpoint, which does not exist under `tauri://`.
   - Phase 2 rebuilds this on top of the factory.
