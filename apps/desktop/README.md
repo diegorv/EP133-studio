@@ -73,6 +73,11 @@ In dev and in release, the polyfill's `[tauri-poc]` lines go to this file, throu
 command. The Studio's own debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite
 dev route until 44.
 
+While MIDI is sent, the `timing` target writes a `lateness window` and a `lateness session` line
+every 5 s, each naming four series: `wake` (deadline to the scheduler's wake time), `send` (deadline
+to just before each send, read from the clock per entry), `late_on_arrival` (a scheduled time that
+had already passed when the batch arrived, measured in Rust) and `ipc` (page send to command start).
+
 ## Scheduler QoS
 
 The scheduler thread runs at `QOS_CLASS_USER_INTERACTIVE`, so macOS schedules it ahead of background

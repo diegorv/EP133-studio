@@ -3,14 +3,14 @@
 
 mod midi_notifications;
 
-use bridge_core::{OutMessage, Scheduler, Sink, Stats};
+use bridge_core::{summary_line, OutMessage, Scheduler, Sink, StatsSnapshot};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
@@ -19,6 +19,8 @@ const MAIN_WINDOW: &str = "main";
 /// Cap per log file. Rotation renames a full file instead of deleting it, so hardware-run evidence
 /// survives.
 const LOG_MAX_BYTES: u128 = 5_000_000;
+/// The POC's stats window, so lateness figures compare with its 5 s windows.
+const STATS_MS: u64 = 5_000;
 
 static CLIENTS_CREATED: AtomicU64 = AtomicU64::new(0);
 
@@ -198,16 +200,16 @@ fn midi_send(bridge: State<Bridge>, messages: Vec<OutMessage>, sent_ms: f64) -> 
     let result = {
         let Outputs { open, scheduler } = &mut *outputs;
         let mut sink = Connections(open);
-        scheduler.send_batch(messages, now, now_ms, &mut sink)
+        scheduler.send_batch(messages, now, now_ms, &mut Instant::now, &mut sink)
     };
     wake.notify_one();
     result
 }
 
-/// Returns and resets the scheduler and IPC timing counters.
+/// A non-destructive snapshot of the window and session timing, for devtools reads.
 #[tauri::command]
-fn midi_stats(bridge: State<Bridge>) -> Stats {
-    bridge.outputs.0.lock().unwrap().scheduler.take_stats()
+fn midi_stats(bridge: State<Bridge>) -> StatsSnapshot {
+    bridge.outputs.0.lock().unwrap().scheduler.snapshot()
 }
 
 /// Logs page lines, one record per entry, in call order. A sync command, like the `midi_*` ones, so
@@ -220,8 +222,8 @@ fn log_lines(lines: Vec<String>) {
 }
 
 /// No `log` macro here: the plugin writes on the calling thread, and this function holds the outputs
-/// mutex for its whole loop, so a log call would be file I/O under the lock. Its counters leave
-/// through `midi_stats` instead.
+/// mutex for its whole loop, so a log call would be file I/O under the lock. The stats thread rolls
+/// the lateness histograms out of the same mutex instead.
 fn run_scheduler(shared: SharedOutputs) {
     let (lock, wake) = &*shared;
     let mut outputs = lock.lock().unwrap();
@@ -232,7 +234,8 @@ fn run_scheduler(shared: SharedOutputs) {
             Some(at) if at <= now => {
                 let Outputs { open, scheduler } = &mut *outputs;
                 let mut sink = Connections(open);
-                scheduler.drain_due(now, &mut sink);
+                let mut clock = Instant::now;
+                scheduler.drain_due(now, &mut clock, &mut sink);
             }
             Some(at) => outputs = wake.wait_timeout(outputs, at - now).unwrap().0,
         }
@@ -275,6 +278,25 @@ fn scheduler_qos(skip: Option<&OsStr>, set_qos: impl FnOnce() -> i32) -> Schedul
     match set_qos() {
         0 => SchedulerQos::UserInteractive,
         code => SchedulerQos::Failed(code),
+    }
+}
+
+/// Logs the lateness window and session every [`STATS_MS`]. The outputs lock covers only the roll
+/// and the session copy; formatting and the `log` calls run with it released, so the logger's file
+/// I/O cannot hold up the scheduler.
+fn run_stats(shared: SharedOutputs) {
+    let (lock, _) = &*shared;
+    loop {
+        std::thread::sleep(Duration::from_millis(STATS_MS));
+        let (window, session) = {
+            let mut outputs = lock.lock().unwrap();
+            (outputs.scheduler.roll(), outputs.scheduler.session_snapshot())
+        };
+        if window.is_empty() {
+            continue;
+        }
+        log::info!(target: "timing", "{}", summary_line("window", &window));
+        log::info!(target: "timing", "{}", summary_line("session", &session));
     }
 }
 
@@ -350,6 +372,11 @@ fn main() {
             // midir#78 and the main run loop: the notification client must exist before any midir
             // client, and the run loop is already running here.
             midi_notifications::start(app);
+            let stats = app.state::<Bridge>().outputs.clone();
+            std::thread::Builder::new()
+                .name("midi-stats".into())
+                .spawn(move || run_stats(stats))
+                .expect("start MIDI stats thread");
             WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("koko.133studio")
                 .inner_size(1440.0, 900.0)
