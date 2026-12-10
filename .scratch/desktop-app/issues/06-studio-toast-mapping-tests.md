@@ -49,8 +49,12 @@ Commands, from the repo root:
 
 ## Acceptance criteria
 
-- [ ] `apps/studio/src/components/ui/__tests__/toast.test.tsx` exists. Each `errorDetailKey` branch has a test asserting the rendered `en` description, and the disconnected branch is covered for both `playbackFailed` and another title. The fall-through has a test asserting the Technical details block with the raw text and no description. Empty and anchored edge cases are covered as listed above.
-- [ ] One test renders a mapped toast and an unmapped one in `zh-CN` and asserts the `zhCNMessages` description and Details summary.
-- [ ] The nine real-source cases drive `BrowserTransport` and assert the mapped description. To check: temporarily change one word of the permission text in `BrowserTransport.connect` so it no longer contains `MIDI SysEx permission is required`, and the permission case fails. Revert the change afterwards.
-- [ ] `errorDetailKey` stays private, and `toast.tsx` is unchanged unless a test showed a broken branch.
-- [ ] One commit touching only `apps/studio`. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
+- [x] `apps/studio/src/components/ui/__tests__/toast.test.tsx` exists. Each `errorDetailKey` branch has a test asserting the rendered `en` description, and the disconnected branch is covered for both `playbackFailed` and another title. The fall-through has a test asserting the Technical details block with the raw text and no description. Empty and anchored edge cases are covered as listed above.
+- [x] One test renders a mapped toast and an unmapped one in `zh-CN` and asserts the `zhCNMessages` description and Details summary.
+- [x] The nine real-source cases drive `BrowserTransport` and assert the mapped description. To check: temporarily change one word of the permission text in `BrowserTransport.connect` so it no longer contains `MIDI SysEx permission is required`, and the permission case fails. Revert the change afterwards.
+- [x] `errorDetailKey` stays private, and `toast.tsx` is unchanged unless a test showed a broken branch.
+- [x] One commit touching only `apps/studio`. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
+
+## Comments
+
+Verified 26 tests in `apps/studio/src/components/ui/__tests__/toast.test.tsx`: every mapping branch, the nine real `BrowserTransport` error cases, the browser studio transport's permission path, and the zh-CN rendering. Mutation checks (each reverted): rewording the permission text in `midiAccessError` failed "maps a NotAllowedError from MIDI access"; rewording `Connect the EP-133 first.` failed "maps readSamples without a session"; removing the anchors from the `Failed to fetch` pattern failed "does not map the anchored network text inside a longer sentence". `toast.tsx` is unchanged, and `pnpm test:studio` (26 files, 140 tests), `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
