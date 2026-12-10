@@ -1,6 +1,6 @@
 # 14: CI: unsigned tauri build job that builds the Studio once
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 3, D8
 
