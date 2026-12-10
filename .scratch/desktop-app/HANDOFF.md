@@ -4,7 +4,8 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 24 tickets are `done`: 01 to 18, 21 to 24, 28 and 35. Ticket 27 is `wontfix`, closed at its gate.
+- 32 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 35, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- **No agent launches the app** until the author rules on the incident below. Every remaining Rust or factory ticket has a launch check, so this gates 36 and everything after it.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
 
@@ -29,7 +30,9 @@ Each came from something that went wrong.
 - **Shared Cargo target for the desktop crate.** `export CARGO_TARGET_DIR=<main checkout>/target/shared-desktop`. Builds are then incremental. The bundle lands in `$CARGO_TARGET_DIR/release/bundle/macos/`, not under `apps/desktop/src-tauri/target`, so a brief must say so wherever a ticket names the default path. Docs still describe the default path. Remove `$CARGO_TARGET_DIR/release/bundle` before a build whose check counts the `.app` files.
 - **wasm-bindgen.** `export KOII_WASM_BINDGEN=<main checkout>/target/koii-wasm-tools/bin/wasm-bindgen`. A fresh worktree has no `node_modules` and no generated WASM bindings: `pnpm install --frozen-lockfile`, then `pnpm --filter @ep133/studio build:wasm` before any Studio typecheck.
 - **Process safety.** No `pkill`, no `killall`. An agent stops only what it started, by PID, after checking the executable path. One agent's `pkill -f "node.*vite"` killed a process from another worktree.
-- **Device safety.** An EP-133 is plugged into this Mac and another session uses it. An agent may start the app, which lists ports by itself. It must never trigger a connect action, send anything to the device, call `getUserMedia`, or answer a permission prompt.
+- **Device safety.** An EP-133 is plugged into this Mac and another session uses it. An agent must never trigger a connect action, send anything to the device, call `getUserMedia`, or answer a permission prompt.
+- **The idle app connected by itself.** During 58, an agent left `pnpm tauri dev` running while it edited `main.rs`; the watcher restarted the app. About 33 s after the page loaded, the app opened the EP-133 input and output and sent MIDI: 63 messages in the first 5 s, then a 3-byte message about once a second for 26 s. Nobody clicked Connect. The evidence is the 21:38 UTC lines of `koko.133studio.log`. Cause not confirmed. The suspect is the Studio's Remote MCP relay (`apps/studio/src/stores/remote-mcp-store.ts`): its token sits in the webview's localStorage and it reconnects by itself, so another session's MCP calls could reach this window. The other suspect is state restored after the restart. Earlier launches, stopped within 10 to 60 s and never edited during, did not connect. Until the author rules, briefs say: do not launch the app. After that, at the least: stop a launch by PID right after the line it needs, and never edit sources while `tauri dev` runs.
+- **Never signal a process group.** During 25, a group kill took down the agent's own shell.
 - **The installed app belongs to the author.** `/Applications/EP-133 Studio.app` is an old build with the old identifier and no single-instance plugin. Agents do not delete, replace or quit it. If `pgrep -fl ep133-desktop` shows a copy before a launch check, the check is skipped and reported as not done.
 - **Ports.** 5175 is the Studio dev server. If something listens there it is the author's: the agent skips the check and does not kill it.
 - **No pushes by agents.** That is why the "Author part" boxes of 02 and 14 are unticked.
@@ -37,41 +40,37 @@ Each came from something that went wrong.
 - **Reviewers mutate in the implementer's worktree**, one change at a time, restored with `git checkout`, ending with a clean `git status` and the same HEAD. Copying a worktree to `/tmp` was too heavy.
 - **Throwaway spikes** live on local branches that are never merged or pushed. A ticket whose spec needs code the ticket puts out of scope does that part on such a branch.
 - **The Studio does not know its host.** No "tauri" or "desktop" in `apps/studio/src`, its tests or its commit messages.
+- **Rust tickets conflict in `main.rs`.** 25, 33, 34 and 58 all add to `.setup()`. A branch cut before another lands conflicts; the orchestrator merges `main` into the ticket branch, keeps both sides, runs the workspace tests and sends the merged HEAD to review. Order in `.setup()` today: startup line, `scheduler QoS:` line, `midi_notifications::start`, the `midi-stats` thread, the window.
+- **Studio Web MIDI lines are pinned.** 60's `apps/desktop/src/webmidi/__tests__/studio-contract.test.ts` fails when any Studio line mentioning Web MIDI changes. A Studio ticket must run `pnpm test:desktop`; a change there updates `EXPECTED_STUDIO_MIDI_LINES` and re-checks the factory.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
 - **16**: the ADR stated a mechanism for today's code that does not exist (a `cancel` message nobody sends).
 - **35**: a message could reach Rust before its output was open, on a path the implementer had itself created and not tested.
+- **25**: tauri-plugin-log builds the active file with `with_extension("log")`, so the product name `koko.133studio` gave `koko.log`. The file name is now set explicitly: active `koko.133studio.log`, rotated `koko.133studio.log_<date>.log`. A second round found a ticked release box that described a run made before the fix; the release check was rerun.
+- **29**: the store set `backupBusy` after `await command("backup")`, and the picker now runs inside that call, so a picker that rejects at once left the store stuck at "Backing up…". `startBackup` now sets busy before the call. No test pins "no `await` in the store before `command`"; only the transport side is pinned.
 
 The pattern: the implementer follows a precise spec faithfully and reports honestly, including what it did not test. It goes wrong where no test can reach, and on paths it adds that the ticket did not enumerate. So a brief should name the file with no test coverage and ask for a table of its paths, and should ask the implementer to list the interleavings of anything concurrent. The edges it reports as "reasoned, not tested" are where the reviewer should look first.
 
 ## The queue
 
-Fifteen tickets can be done now. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
+Seven tickets can be done once the launch question is settled. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
-| 25 production log | 11 | Register its plugin after single-instance, which must stay first. The log file is named after the product, and a file name with a dot (`koko.133studio.log`) has not been tried at runtime. Check the plugin line against the `tauri = "~2.13"` pin. |
-| 29 backup protect after write | 08, 16, 18 | Build from `docs/adr/0001-backup-save-flow.md`. `saveAsset`'s no-picker fallback ignores `signal`; the ADR says 29 adds that check. No page-to-Worker cancel path exists today: a Cancel only drops the result. |
-| 32 POC polyfill logs | 25 | Use the factory's transition line format (`port input appeared id=… name="…"`), so the log reads the same before and after 36. |
-| 33 lateness histogram | 21, 25 | `drain_due` measures every entry of one call against a single `now`, so a burst under-reports slightly. Entries drained by the leading drain in `send_batch` are counted in `stats.scheduled`. Say both in the ticket's notes, because 52 reads `send` p99. |
-| 34 CoreMIDI notification logger | 22, 25 | The notification client must exist before any midir client. The enumerator is created lazily inside `list_ports`, which is the one place to assert the order. |
-| 36 polyfill build pipeline | 14, 15, 25, 27 | First time the factory runs in the real webview, and CI runs Node 22 while the suite has only run on Node 26. Unpinned factory paths: `open()` retried after a failure; recovery after the first `midi_ports` fails; messages on a closed input. The pump sends an empty `midi_send` batch when a failed open drops every queued entry: harmless in Rust, but it adds an IPC sample, and skipping it is one line. |
-| 39 vanished port cleanup | 21, 22 | Reuse `Scheduler::clear`. `bridge-core` has four behaviours no test pins: draining past an unknown or failing output; draining at exactly the deadline; the sequence tie-break between equal deadlines; an immediate-send error in the middle of a batch. Add those tests before changing the drain loop. |
-| 44 desktop debug sink | 07, 17, 36 | The sink contract is in `apps/studio/src/api/debug-log.ts`. Worker lines arrive only for connects made after the sink is installed. |
-| 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. |
-| 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. |
-| 49 reopen a returning port | 35 | Replaces the pending-to-closed step on return. A pending object releases its reference exactly once. An access dropped while it holds a reference leaks it, and a later open then reuses the connection made before the unplug. |
-| 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today. Same unpinned `bridge-core` behaviours as 39. |
-| 58 scheduler QoS | 11, 25 | Owns the scheduler spawn closure in `main.rs`. |
-| 59 readPad | none | Probably already fixed on `main` by `26ae74d`, from another session. Its test is in `pads-read.test.ts`, not the file the ticket names, and the ticket asks for a second case. Verify the acceptance criteria before writing code. |
-| 60 Studio Web MIDI contract test | 28 | The factory now maps errors and has a pending state (35). |
+| 36 polyfill build pipeline | 14, 15, 25, 27 | First time the factory runs in the real webview, and CI runs Node 22 while the suite has only run on Node 26. Unpinned factory paths: `open()` retried after a failure; recovery after the first `midi_ports` fails; messages on a closed input. The pump sends an empty `midi_send` batch when a failed open drops every queued entry: harmless in Rust, but it adds an IPC sample, and skipping it is one line. Deleting `polyfill.js` drops 32's `[tauri-poc]` transition lines and the `bridge 5s:` counters; the factory's transition lines use the same format and must reach the log through `log_lines`. 33 already removed the `midi_stats` consumer. |
+| 39 vanished port cleanup | 21, 22 | Reuse `Scheduler::clear`. 33 pinned the four drain-loop behaviours that had no test (failing output, exactly-due entry, equal-deadline order, immediate-send error mid-batch); keep them green. |
+| 44 desktop debug sink | 07, 17, 36 | The sink contract is in `apps/studio/src/api/debug-log.ts`. Worker lines arrive only for connects made after the sink is installed. `log_lines` (25) takes a batch and logs one `page` record per entry, in order. |
+| 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. Since 29, backups call the picker synchronously inside the click and protect only after `close` resolves. |
+| 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
+| 49 reopen a returning port | 35 | Replaces the pending-to-closed step on return. A pending object releases its reference exactly once. An access dropped while it holds a reference leaks it, and a later open then reuses the connection made before the unplug. 60's contract test drives an unplug and replug through the Studio; keep it green. |
+| 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. |
 
-Suggested order: 25, then 32, 33, 34, 58 (they all add to `.setup()`); 36; 39, 44, 45, 46; 49, 50; with 29, 59 and 60 fitted in whenever no heavy ticket runs.
+Suggested order: 36; then 39, 44, 45, 46; then 49, 50.
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 
@@ -82,6 +81,10 @@ Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 4
 - **Hardware sessions**, as the author grouped them: 26 (no device, unblocked now); 19 and 20; 40, 41 and 43; then 52, 51, 38, 54 and 57. The answers the author gave to each run's open questions are under `## Comments` in those tickets.
 - **For 40**: the microphone prompt and real capture (HC-08, HC-09) were never exercised; `navigator.mediaDevices` exists in the signed build, and that is all that was measured. Tab audio needs the Screen Recording permission. The grant can be lost after each rebuild.
 - **After the rename**: the logo is still drawn as "EP-133 STUDIO" (`docs/assets/logo.svg`, `logo-dark.svg`, `packages/ui/src/brand-logo.tsx`), and sixteen screenshots show the old name, one of them the site's Open Graph image. Three places render the name in upper case through a CSS class. `README.md` links to `ep133.app/studio`, the upstream deployment. The old app is still in `/Applications`.
+- **Boxes left for the author**: 33's playback check (connect to the EP-133 or an IAC bus, play 15 s, see `lateness window`/`session` lines every 5 s, the `bridge 5s:` line, and the `midi_stats` readout).
+- **For 41**: 34's `t` and `dt` are taken when the callback runs on the main run loop, so a busy main thread adds to both.
+- **For 52**: `send` reads the clock per entry; `wake` uses one `now` per drain by design. Entries drained at the start of `send_batch` count in both.
+- **Log folder leftovers**: `koko.log` and three `koko.133studio_<date>.log` files from 25's runs before the name fix. The five-file cap does not count them, so they stay until deleted by hand.
 - **Stale wording**: `apps/desktop/PLAN.md` says `PageMessage` is `run`, `frame` or `cancel`. A `debug` variant exists since 17.
 
 ## Local branches
