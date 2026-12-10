@@ -63,3 +63,7 @@ Out of scope: any change merged to main other than the note, including PLAN.md (
 ## Open questions
 
 - Mid-transfer job: is a read enough, or should one mid-transfer run also upload to an empty slot (then delete it)? A read keeps the device's content safe, but it can't show whether another client can corrupt a write. An upload answers that, at the risk of a half-written slot and a wedge mid-write.
+
+## Comments
+
+- Author's answer (2026-12-10): a read is not enough. One mid-transfer run also uploads to an empty slot and deletes it afterwards, accepting the risk of a half-written slot and a wedge mid-write. For that one run this overrides setup step 4 ("Every job in this spike only reads"). 30, 61 and 38 wait for the note.

@@ -41,3 +41,7 @@ Out of scope: breaking a Studio test or a cargo test (02 already runs those step
 ## Open questions
 
 - May agents push throwaway `feat/desktop-*` branches to the fork and delete them afterwards (the CI question shared with 02 and 14)? If yes, this ticket can become `ready-for-agent`, with the same steps. If no, the author runs it. The cost is two macOS runs, which use more Actions minutes than Linux runs if the fork is private. The other parts of that question (a required status check, the `.app` artifact, a toolchain pin) do not affect this ticket; they live in 02 and 14.
+
+## Comments
+
+- Author's answer (2026-12-10): no. Agents may not push throwaway branches or commits to the fork, so the author runs this ticket. The same answer covers the push part of the CI question in 02 and 14: their author-part criteria stay with the author.

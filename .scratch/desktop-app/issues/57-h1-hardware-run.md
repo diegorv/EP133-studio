@@ -109,3 +109,7 @@ Out of scope: any code change, including the poll interval and the debounce cons
   - keep 1 s. Phase 4 then fails on the poll path, unless the interval changes;
   - accept one poll interval plus 250 ms (1.25 s) on the poll path. This changes Phase 4's acceptance in PLAN.md;
   - shorten the poll to 500 ms in 15's poll source (a code change before this run). 1 s then holds with margin. It doubles the `midi_ports` invokes, which create no client after 22.
+
+## Comments
+
+- Author's answer (2026-12-10): on the poll path, accept one poll interval plus 250 ms (1.25 s). The poll stays at 1 s and no code changes. If this run happens on the poll path, PLAN.md's Phase 4 acceptance takes the 1.25 s wording.

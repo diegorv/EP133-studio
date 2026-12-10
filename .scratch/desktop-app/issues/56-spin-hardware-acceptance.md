@@ -53,3 +53,7 @@ Out of scope: any code change, including the revert itself, and the hidden-windo
 ## Open questions
 
 - The keep or revert rule uses 55's CPU budget, which 55's open question settles (default 10 points at 179 BPM). If that question ends with no budget, the CPU clause drops out and a spin that improves `send` p99 is kept even when the A/B still sounds different: a busy-wait that may cost battery for no audible gain. Options: keep a ceiling for this rule even if 55 merges without one, which keeps the rule mechanical; or accept the cost while `send` p99 improves.
+
+## Comments
+
+- Author's answer (2026-12-10): keep a CPU ceiling in the keep or revert rule even if 55 merges without a budget: 10 points at 179 BPM.

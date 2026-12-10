@@ -66,3 +66,7 @@ Out of scope: HC-16 to HC-35, the save panel (45, 51), a check that OPFS backup 
 - [ ] The Measurements block has the EP-133 port ids before and after the replug, whether they changed, and the quoted disappeared and appeared lines
 - [ ] Every must-pass item that failed on the way has a `## Comments` line here naming the ticket that was reopened
 - [ ] `git diff --name-only` for the run's commit lists only `apps/desktop/HARDWARE_CHECKLIST.md` and ticket files under `.scratch/desktop-app/issues/`
+
+## Comments
+
+- Author's answer (2026-12-10): No product decision here. Scheduling: the agent tickets carry on without waiting for this run, and the hardware runs are grouped into sessions: 26 (no device); 19 + 20; 40 + 41 + 43; 52 + 51 + 38 + 54 + 57.

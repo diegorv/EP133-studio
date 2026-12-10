@@ -98,3 +98,7 @@ Out of scope:
 - H3 scope (10/20): include the upload path (−8%) as a second run, or keep it out of scope? Out of scope is the default, as in 10. Including it needs 10's write-direction taps first, then a fourth and fifth configuration here.
 - Decision thresholds: is "one row is at least 50% of `G`" the right bar for one dominant cause? The same goes for the reliability limits (tap cost at most half of `G`, chained sum within a quarter of `G`). A lower bar opens 31 more often, for a smaller expected gain. Confirm the numbers before the run, or change them.
 - Outbound fix: if `ipc out` dominates, may 31 replace `midi_send`'s JSON arguments with a raw invoke body? The plan's exception (D7, Out of scope) names only raw-byte channels, which carry the inbound direction. A page request is a short SysEx frame, so JSON encoding may not be where the time goes. The note must then give the expected gain. If no, an `ipc out` result means accept.
+
+## Comments
+
+- Author's answer (2026-12-10): the ticket's defaults stand. The upload path stays out of scope. The 50% bar for a dominant row and both reliability limits are confirmed. No raw invoke body for `midi_send`: if `ipc out` dominates, the outcome is accept.

@@ -1,6 +1,6 @@
 # 16: Decide R10: picker-first or save-after-capture for backups (ADR)
 
-**Status:** ready-for-human
+**Status:** ready-for-agent
 
 **Kind:** spike · **Size:** XS · **Wave:** 2 · **Plan refs:** D1, D6, R10, Phase 5 (5c and its acceptance)
 
@@ -77,3 +77,7 @@ The stage ends at `done` and the toast says "Device backup complete." even if no
     - For: no new UI and no new picker code for backups.
     - Against: no write signal, so "backup complete" and protect still run whether or not a file was written. That is today's bug, which D6 set out to fix. The desktop app saves the backup silently to `~/Downloads`.
 - **Decide now or after evidence?** The choice is made before 51 has timed a real backup. The ADR's reopen condition covers that. The alternative is to block 16 on a hardware timing of a full backup.
+
+## Comments
+
+- Author's decision (2026-12-10): option (a), picker first, decided now rather than after a timed backup. The ADR keeps the reopen condition tied to 51's R10 verdict. The choice was the human part; the ADR, the PLAN.md edits and the check of 29 are agent work, so the status is now `ready-for-agent`.

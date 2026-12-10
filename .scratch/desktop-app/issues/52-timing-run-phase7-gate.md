@@ -94,3 +94,7 @@ Out of scope: the hidden-window, sleep and wake, and 30-minute items (54), throu
 - [ ] HC-34 records a `same` or `different` verdict at both tempos, with notes
 - [ ] The entry ends with a `Phase 7 gate: go` or `Phase 7 gate: no-go` line that follows the gate rule above and cites the QoS-on `send` session p99 at both tempos and both A/B verdicts. The same line is added under `## Comments` here and in `55-gated-scheduler-spin.md`
 - [ ] `git diff --name-only` for the run's commit lists only `apps/desktop/HARDWARE_CHECKLIST.md` and ticket files under `.scratch/desktop-app/issues/`
+
+## Comments
+
+- Author's answer (2026-12-10): the Phase 7 gate is decided by this run, with the rule as written. 55 and 56 wait for it; nothing is closed or built ahead of the run.

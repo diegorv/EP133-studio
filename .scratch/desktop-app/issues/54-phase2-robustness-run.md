@@ -118,3 +118,7 @@ Out of scope: the lateness pass rule and the Chrome A/B (52), the spin (55, 56),
   - Rust thread (`send` p99 rises): an App Nap opt-out, `NSProcessInfo` `beginActivityWithOptions` with the latency-critical option, held while a MIDI output is open. Cost: macOS cannot nap the app in the background while it holds a port, which costs battery.
   - Page timers (`late_on_arrival` jumps): Tauri's `backgroundThrottling` window option in `tauri.conf.json` ([`WindowConfig::background_throttling`](https://docs.rs/tauri-utils/latest/tauri_utils/config/struct.WindowConfig.html)). It works only on macOS 14 and later, and keeps the page's timers running while hidden. Moving the sequencer tick off page timers is the other route, but it is a Studio change (D1).
   - Accept: the Studio is used with its window visible, and the result is documented as a known limit.
+
+## Comments
+
+- Author's answer (2026-12-10): the proposed thresholds are confirmed. If HC-30 crosses a trigger, the follow-up depends on the series: a jump in `late_on_arrival` gets `backgroundThrottling` in `tauri.conf.json`; a rise in `send` p99 gets the App Nap opt-out, held while a MIDI output is open. Each becomes a new ticket only when its trigger is crossed.

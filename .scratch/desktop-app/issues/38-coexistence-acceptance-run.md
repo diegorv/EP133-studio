@@ -52,3 +52,7 @@ Out of scope: the EP Sample Tool or a second Chrome tab as the other client (30'
 - [ ] HC-21 is recorded: no toast through a connect, a library refresh, a backup that read from the device (with its "unchanged" count, total and duration) and an audition; or `n/a` under path B
 - [ ] The entry says Chrome ran a production build from `vite preview` on port 4173
 - [ ] `git show --stat HEAD` lists only `apps/desktop/HARDWARE_CHECKLIST.md`
+
+## Comments
+
+- Author's answer (2026-12-10): No product decision here. Scheduling: the agent tickets carry on without waiting for this run, and the hardware runs are grouped into sessions: 26 (no device); 19 + 20; 40 + 41 + 43; 52 + 51 + 38 + 54 + 57.

@@ -60,3 +60,7 @@ Out of scope:
 - [ ] On each host, HC-29 is recorded
 - [ ] Measurements hold the capture time from the `capture-backup done in` line, the total and "unchanged" counts, the zip size, and the `R10 verdict:` line. If the verdict is "feels wrong", 16 is `needs-triage` with the evidence under `## Comments`
 - [ ] `git show --stat HEAD` lists only `apps/desktop/HARDWARE_CHECKLIST.md`, plus `16-backup-save-flow-decision.md` if 16 was reopened
+
+## Comments
+
+- Author's answer (2026-12-10): No product decision here. Scheduling: the agent tickets carry on without waiting for this run, and the hardware runs are grouped into sessions: 26 (no device); 19 + 20; 40 + 41 + 43; 52 + 51 + 38 + 54 + 57.

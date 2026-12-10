@@ -66,3 +66,7 @@ Out of scope: any code change other than the revert; the upload path; a release-
 ## Open questions
 
 - Keep/revert bar: the default is that the fix mean beats the parent mean by more than the larger spread, with at least 3 reads per arm (about 30 s per read). A fixed bar, such as at least 3% of the parent mean, is simpler to read but ignores noise. Five reads per arm tighten the spread but cost about a minute more per arm. A separate question: should an Option A that is no faster be kept anyway, because it frees the main thread? The default reverts it, because of the ordering costs above. Confirm before the run.
+
+## Comments
+
+- Author's answer (2026-12-10): the default bar is confirmed. The fix mean must beat the parent mean by more than the larger spread, with 3 reads per arm. An Option A that is no faster is reverted.

@@ -100,3 +100,7 @@ Out of scope: the end-to-end 1 s disconnect and `send()` checks, and a file job 
   - close 47, 48 and 53 now, as written above. The poll stays for good. Cheapest, but it gives up Phase 4 on a cause that a thread change might fix;
   - or first reopen 34 for a run-loop-thread variant and rerun 41 on it, closing the gated tickets only if that fails too. That costs one small change and a second hardware run.
 - **34's client after a no-go.** A notification client that receives nothing is harmless, but it stays in `.setup()`, and 34's ordering check stays in 22's helpers. Keep it as a diagnostic, or remove it (a small follow-up change on 34's code)?
+
+## Comments
+
+- Author's answer (2026-12-10): on a no-go, close 47, 48 and 53 as written, with no run-loop-thread retry; the poll stays. 34's notification client is then removed as dead code, in a small follow-up on 34's code.

@@ -53,3 +53,7 @@ Out of scope: the D3 decision (13, 27); drops onto the real Studio library and i
 - Only if check 2 or 3 saves no file: how does Phase 1 treat downloads?
   - (a) Expected failure until 45. 40 and 43 record the download half of HC-04 as failing until 45. Phase 1 acceptance goes ahead with a known gap: until 45, a release build cannot save patterns, samples or backups.
   - (b) Move 45 ahead of Phase 1 acceptance by adding 45 to 40's Blocked by. 45 waits for 08 and 36, and 36 waits for 14, 15, 25 and 27. 40 would move from wave 5 to after 45, so Phase 1 acceptance waits on Phase 2's polyfill pipeline.
+
+## Comments
+
+- Author's answer (2026-12-10): option (a). If check 2 or 3 saves no file, that is an expected failure until 45. 40 and 43 record the download half of HC-04 as failing until 45 lands, and 40's Blocked by is unchanged.

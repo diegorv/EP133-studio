@@ -68,3 +68,7 @@ Out of scope: HC-06 and HC-07 (the install and single-instance checks are 40's),
 ## Open questions
 
 - Should 46 wait for this run (add 43 to 46's Blocked by)? Yes: a failure here can only come from 36 or 21, and the old epoch wire format is checked on the device before 46 replaces it. The cost is that 46, then 50 and 54, wait for a hardware session as well as for 21 and 36. No: 46 starts as soon as 21 and 36 land, and if it is in the build when this runs, a HC-05 failure has three suspects (21, 36, 46). 52 waits for both 43 and 46 either way.
+
+## Comments
+
+- Author's answer (2026-12-10): no, 46 does not wait for this run. 46 starts when 21 and 36 land. If HC-05 then fails with 46 in the build, the suspects are 21, 36 and 46.
