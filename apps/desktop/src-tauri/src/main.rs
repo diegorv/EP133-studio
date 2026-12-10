@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 use tauri::ipc::Channel;
-use tauri::{State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 const CLIENT: &str = "EP-133 Studio";
+const MAIN_WINDOW: &str = "main";
 
 static CLIENTS_CREATED: AtomicU64 = AtomicU64::new(0);
 
@@ -218,6 +219,14 @@ fn main() {
         .expect("start MIDI scheduler");
 
     tauri::Builder::default()
+        // Must be first: a second copy exits inside this plugin's init, so earlier plugins would run there.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .manage(Bridge { outputs, inputs: Mutex::default(), enumerator: Mutex::default() })
         .invoke_handler(tauri::generate_handler![
             midi_ports,
@@ -229,7 +238,7 @@ fn main() {
             midi_stats,
         ])
         .setup(|app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("EP-133 Studio")
                 .inner_size(1440.0, 900.0)
                 .initialization_script(include_str!("../polyfill.js"))

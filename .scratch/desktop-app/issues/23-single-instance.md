@@ -1,6 +1,6 @@
 # 23: Single-instance plugin that focuses the existing window
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 3 · **Plan refs:** D5, Phase 1
 
@@ -45,12 +45,20 @@ Out of scope: reacting to argv or cwd (nothing passes files or URLs on launch), 
 
 In the checks, `APP` is `apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app`, built with `pnpm tauri build` from `apps/desktop`. The binary name is the one 11 sets, `ep133-desktop`. No EP-133 is needed. A Finder or Dock relaunch is not valid evidence, because LaunchServices already deduplicates it. The window coming to the front is checked by eye in 40.
 
-- [ ] `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`
-- [ ] The `apps/desktop/src-tauri/Cargo.lock` diff only adds packages, including `tauri-plugin-single-instance` 2.5.x, and changes no existing package's version. `git diff --exit-code -- Cargo.lock` passes at the repo root
-- [ ] In `main()`, the `.plugin(tauri_plugin_single_instance::init(...))` call comes directly after `tauri::Builder::default()` with the order comment above it. No other `.plugin` call comes before it. The callback has no `expect` or `unwrap`, and the window label is the `MAIN_WINDOW` constant in both places
-- [ ] With `open "$APP"` running, `pgrep -x ep133-desktop` prints one PID, and `/tmp/com_diegorv_koko_ep133_studio_si.sock` exists as a socket (`test -S`)
-- [ ] With the app still running, `open -n "$APP"` followed 5 seconds later by `pgrep -x ep133-desktop` prints the same single PID. (`open` returns 0 even when the launched copy fails, so the PID count is the evidence.)
-- [ ] With the app still running, `"$APP/Contents/MacOS/ep133-desktop"; echo $?` returns within 5 seconds and prints `0`, and `pgrep` still prints the same single PID
-- [ ] With the app still running, `cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml` (a dev build) exits with status 0 without opening a window, and `pgrep` still prints the same single PID
-- [ ] After `kill -9` of that PID, the socket file is still there. A new `open "$APP"` starts, and 5 seconds later `pgrep -x ep133-desktop` prints one new PID
-- [ ] The README has the "Single instance" section from item 4: the silent status-0 exit, the dev and release interaction in both directions, and the socket path
+- [x] `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`
+- [x] The `apps/desktop/src-tauri/Cargo.lock` diff only adds packages, including `tauri-plugin-single-instance` 2.5.x, and changes no existing package's version. `git diff --exit-code -- Cargo.lock` passes at the repo root
+- [x] In `main()`, the `.plugin(tauri_plugin_single_instance::init(...))` call comes directly after `tauri::Builder::default()` with the order comment above it. No other `.plugin` call comes before it. The callback has no `expect` or `unwrap`, and the window label is the `MAIN_WINDOW` constant in both places
+- [x] With `open "$APP"` running, `pgrep -x ep133-desktop` prints one PID, and `/tmp/com_diegorv_koko_ep133_studio_si.sock` exists as a socket (`test -S`)
+- [x] With the app still running, `open -n "$APP"` followed 5 seconds later by `pgrep -x ep133-desktop` prints the same single PID. (`open` returns 0 even when the launched copy fails, so the PID count is the evidence.)
+- [x] With the app still running, `"$APP/Contents/MacOS/ep133-desktop"; echo $?` returns within 5 seconds and prints `0`, and `pgrep` still prints the same single PID
+- [x] With the app still running, `cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml` (a dev build) exits with status 0 without opening a window, and `pgrep` still prints the same single PID
+- [x] After `kill -9` of that PID, the socket file is still there. A new `open "$APP"` starts, and 5 seconds later `pgrep -x ep133-desktop` prints one new PID
+- [x] The README has the "Single instance" section from item 4: the silent status-0 exit, the dev and release interaction in both directions, and the socket path
+
+## Comments
+
+Verified on macOS with the release bundle built by `pnpm tauri build`: `cargo check --locked` passes, `cargo tree -i tauri` prints `tauri v2.13.0`, and the lock diff adds packages only (`tauri-plugin-single-instance` 2.5.5, no removed version lines; the root `Cargo.lock` is untouched). `cargo tree -e features -p tauri-plugin-single-instance` shows no `semver` or `deep-link` feature. `cargo test --locked --workspace` passes 10 tests.
+
+Launch checks, with the app started from the shared `CARGO_TARGET_DIR` bundle: `open` gave PID 47463 running from that bundle and the socket existed; `open -n` five seconds later still showed the same single PID; running the binary directly exited 0; `cargo run` (dev) exited 0 without a window; after `kill -9` of 47463 the socket remained and a new `open` gave PID 54814. Quitting 54814 left no `ep133-desktop` process, and the socket was removed. Nothing was connected to the EP-133.
+
+Not verified: whether the window really comes to the front (checked by eye in 40).

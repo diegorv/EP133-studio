@@ -60,6 +60,18 @@ open "/Applications/EP-133 Studio.app"
 
 The release app needs no dev server.
 
+## Single instance
+
+Only one copy runs per identifier. A second copy started with `open -n`, by running the binary
+directly, or as a dev build exits with status 0 and shows nothing; the running copy comes to the
+front.
+
+Dev and release builds share the identifier and therefore the socket. While the release app runs,
+`pnpm tauri dev` builds and then the dev app exits silently. The reverse also holds: a release app
+started while a dev build runs exits. Quit one before starting the other.
+
+The socket is `/tmp/com_diegorv_koko_ep133_studio_si.sock`.
+
 ## Storage
 
 Dev and release builds do not share localStorage or OPFS backups. Dev loads `http://127.0.0.1:5175`,
