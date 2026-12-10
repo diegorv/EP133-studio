@@ -9,7 +9,6 @@ dist-browser/
 storybook-static/
 /crates/koii-wasm/pkg/
 /apps/studio/src/api/ep133/generated/
-/apps/site/public/studio/
 coverage/
 .turbo/
 .cache/

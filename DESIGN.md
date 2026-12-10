@@ -1,13 +1,12 @@
 # Design koko.133studio like a hardware instrument
 
-Act as an industrial-minded music-hardware designer and design engineer. Every surface across `apps/site`, `apps/studio`, `packages/ui`, and `packages/hardware` belongs to one coherent desktop instrument built for serious hardware sampler and synthesizer musicians (Teenage Engineering, Elektron, Monome, and Eurorack lineage).
+Act as an industrial-minded music-hardware designer and design engineer. Every surface across `apps/studio`, `packages/ui`, and `packages/hardware` belongs to one coherent desktop instrument built for serious hardware sampler and synthesizer musicians (Teenage Engineering, Elektron, Monome, and Eurorack lineage).
 
 Build for industrial drafting precision, tactile mechanical honesty, transparent signal telemetry (`46.875 kHz`, `128 MB`, `001–999`, real MIDI/SysEx), and immediate playability. Earn trust through acoustic accuracy, direct manipulation, and restraint—never through SaaS decoration, cyber-neon novelty, or toy-demo clutter.
 
-Both product surfaces share one visual lineage:
-- **`apps/site` (Gallery):** pure white `#ffffff` canvas with `#f5f5f4` cool-neutral plinths and low-density editorial framing.
+The product surface and its visual lineage:
 - **`apps/studio` (Workbench):** `#eceeed` / `#f1f2f2` cool-neutral drafting cutting mat with high-density single-screen focus.
-- Both share the exact same charcoal ink (`#231f20`), restrained signal orange (`#f15a22` ≤ 8%), and 1:1 EP-133 digital twin (`packages/hardware`) so any Studio capture sits naturally inside the homepage gallery.
+- Charcoal ink (`#231f20`), restrained signal orange (`#f15a22` ≤ 8%), and the 1:1 EP-133 digital twin (`packages/hardware`).
 
 ---
 
@@ -139,7 +138,7 @@ Unites MCP co-pilot control with official 2.5D tutorial assets (`docs/.local/ep1
 
 - **Tailwind v4 semantic utilities first:** style layouts and surfaces with Tailwind v4 utilities backed by `packages/ui/src/tokens.css` `@theme` tokens (`bg-te-plate`, `text-te-ink`, `border-line`, `rounded-sm`, `shadow-te-key`, `font-num`, `font-mono`). Do not add view-scoped native `.css` files, arbitrary escape hatches (`bg-[#...]`, `text-[11.5px]`, `rounded-[5px]`, `shadow-[...]`), or static inline `style={{}}` objects; reserve inline styles strictly for dynamic 60fps geometry (playhead `transform`, knob angles, velocity/meter fills, proportional timeline widths).
 - **`packages/ui/src/tokens.css`** is the sole authority for colors, typography stacks, border hierarchy, radii, and instrument shadows (`--color-ground`, `--color-te-*`, `--font-sans`, `--font-mono`, `--font-num`, `--radius-*`, `--shadow-te*`). Never invent parallel hex scales, shadow tiers, or ad-hoc `dark:` theme branches—koko.133studio is a single light cutting-mat theme, and `#050506` dark screens live strictly inside scoped instrument primitives.
-- **`@ep133/ui` (`packages/ui/src/index.ts`) as the standard `@ui-sdk/react` wrapper layer:** every shared control, overlay, drawer, dialog, tooltip, tab, switch, meter, scrubber, knob, fader, and motion spring (`SPRING_KEYCAP`, `SPRING_INDICATOR`, `SPRING_OVERLAY`, `TACTILE_PRESS`) lives in `@ep133/ui` and wraps the matching `@ui-sdk/react` headless primitive with standard `data-slot` hooks, `data-[state]` styling, `cva`, and `cn`. Product apps (`apps/studio`, `apps/site`) consume `@ep133/ui` exclusively—never import `@ui-sdk/react` directly in views and never hand-roll raw `<select>`, `<dialog>`, popovers, tabs, or custom keyboard/focus state machines. Keep each primitive's `variant` and `size` sets small and closed, and pass `className` only for outer layout placement (`w-full`, `min-w-0`, `shrink-0`, `col-span-*`), never to mutate surface, border, typography, or shadow.
+- **`@ep133/ui` (`packages/ui/src/index.ts`) as the standard `@ui-sdk/react` wrapper layer:** every shared control, overlay, drawer, dialog, tooltip, tab, switch, meter, scrubber, knob, fader, and motion spring (`SPRING_KEYCAP`, `SPRING_INDICATOR`, `SPRING_OVERLAY`, `TACTILE_PRESS`) lives in `@ep133/ui` and wraps the matching `@ui-sdk/react` headless primitive with standard `data-slot` hooks, `data-[state]` styling, `cva`, and `cn`. Product apps (`apps/studio`) consume `@ep133/ui` exclusively—never import `@ui-sdk/react` directly in views and never hand-roll raw `<select>`, `<dialog>`, popovers, tabs, or custom keyboard/focus state machines. Keep each primitive's `variant` and `size` sets small and closed, and pass `className` only for outer layout placement (`w-full`, `min-w-0`, `shrink-0`, `col-span-*`), never to mutate surface, border, typography, or shadow.
 - **Custom `<canvas>` / `<svg>`** inside `apps/studio` is reserved for real-time audio visualization, ink waveforms, Bezier curves, graduated rulers, and hardware coach overlays—reading published CSS variables instead of hardcoded off-system colors.
 
 ---
@@ -163,7 +162,7 @@ Do not ship any of these generic web or AI-audio defaults:
 
 Before handoff, render the live views at both `1024px` and `1440px` in `zh-CN` and `en` and verify:
 1. **Focal clarity:** squint test passes; one dominant instrument stage leads each view.
-2. **Palette discipline:** neutral surface dominance, signal orange ≤ 8%, seamless visual harmony with `apps/site`.
+2. **Palette discipline:** neutral surface dominance, signal orange ≤ 8%.
 3. **Layout integrity:** zero horizontal overflow, zero occluded buttons, zero truncated labels, single gap ownership.
 4. **Musical honesty:** real ink waveforms, step matrices, Bezier curves, and immediate offline playback with no dead black boxes.
 5. **Locale purity:** strictly single-language UI with zero developer jargon or raw protocol leaks.

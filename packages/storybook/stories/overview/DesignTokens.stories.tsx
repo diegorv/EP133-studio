@@ -327,7 +327,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Canonical Tailwind CSS v4 `@theme` design tokens defined in `packages/ui/src/tokens.css`, shared across `@ep133/ui`, `@ep133/hardware`, `@ep133/studio`, and `@ep133/site`.",
+          "Canonical Tailwind CSS v4 `@theme` design tokens defined in `packages/ui/src/tokens.css`, shared across `@ep133/ui`, `@ep133/hardware`, and `@ep133/studio`.",
       },
     },
   },
