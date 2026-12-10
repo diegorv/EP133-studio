@@ -73,6 +73,26 @@ In dev and in release, the polyfill's `[tauri-poc]` lines go to this file, throu
 command. The Studio's own debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite
 dev route until 44.
 
+## Scheduler QoS
+
+The scheduler thread runs at `QOS_CLASS_USER_INTERACTIVE`, so macOS schedules it ahead of background
+work. Each start writes one `scheduler QoS:` line to the log with the state it got.
+
+`EP133_SKIP_QOS=1` skips the call, so a timing run can record before and after from one build. Any
+other value, or no value, applies QoS. In dev, from `apps/desktop`:
+
+```sh
+EP133_SKIP_QOS=1 pnpm tauri dev
+```
+
+An app opened from Finder or the Dock does not get the shell's environment. For the QoS-off run, quit
+any running copy first (a second copy exits silently, see [Single instance](#single-instance)), then
+start the binary inside the bundle from Terminal:
+
+```sh
+EP133_SKIP_QOS=1 "src-tauri/target/release/bundle/macos/koko.133studio.app/Contents/MacOS/ep133-desktop"
+```
+
 ## Install and run
 
 ```sh
