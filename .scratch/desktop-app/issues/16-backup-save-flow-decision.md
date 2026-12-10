@@ -1,6 +1,6 @@
 # 16: Decide R10: picker-first or save-after-capture for backups (ADR)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** spike · **Size:** XS · **Wave:** 2 · **Plan refs:** D1, D6, R10, Phase 5 (5c and its acceptance)
 

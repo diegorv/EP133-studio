@@ -1,6 +1,6 @@
 # 17: 5b: tell the Worker at start-up whether logging is on
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 5, D4, D1, R9
 

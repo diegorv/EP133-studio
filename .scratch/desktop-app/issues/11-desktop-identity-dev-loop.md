@@ -1,6 +1,6 @@
 # 11: Final name and permanent identifier, one-command dev loop, README
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 1, D9, R7
 

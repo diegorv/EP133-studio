@@ -1,6 +1,6 @@
 # 04: Correct PLAN.md with the deep-dive findings
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** D2, D3, D4, D5, D6, D7, D8, D9, Phase 0, Phase 1, Phase 2, Phase 3, Phase 4, Phase 5, Phase 7, R1, R4, R7, R8, R10, H3, Out of scope, Sources
 

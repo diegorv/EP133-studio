@@ -1,6 +1,6 @@
 # 12: Real app icon set from tauri icon
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** XS · **Wave:** 2 · **Plan refs:** D9, Phase 1
 

@@ -1,6 +1,6 @@
 # 02: CI baseline: desktop workflow with Studio and Rust tests
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** Phase 3, D8, R6
 

@@ -1,6 +1,6 @@
 # 01: Desktop package in the workspace and a one-command release .app build
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** Phase 0, Phase 1, D3, D6, D8
 

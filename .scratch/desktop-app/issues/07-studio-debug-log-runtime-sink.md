@@ -1,6 +1,6 @@
 # 07: 5b: debug log decided at runtime, with a host sink
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** Phase 5, D1, D4, R9
 

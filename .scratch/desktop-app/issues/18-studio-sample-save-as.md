@@ -1,6 +1,6 @@
 # 18: 5c: Save as for one sample WAV and the multi-sample zip
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 5, D1, D6, R9
 

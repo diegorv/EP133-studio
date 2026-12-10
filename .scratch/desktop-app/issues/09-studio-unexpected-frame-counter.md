@@ -1,6 +1,6 @@
 # 09: 5d: count unexpected frames in the Worker and report them to the transport
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 1 · **Plan refs:** Phase 5, D5, D1, R9
 

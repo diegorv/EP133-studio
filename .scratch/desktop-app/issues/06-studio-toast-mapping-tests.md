@@ -1,6 +1,6 @@
 # 06: 5a: tests for the toast substring mapping
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 2 · **Plan refs:** Phase 5, D4, R6, R9
 

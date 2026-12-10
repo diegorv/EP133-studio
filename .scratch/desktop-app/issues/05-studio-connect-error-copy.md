@@ -1,6 +1,6 @@
 # 05: 5a: show the permission message only for NotAllowedError, and the real error otherwise
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** Phase 5, D1, D4, R6, R9
 

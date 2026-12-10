@@ -1,6 +1,6 @@
 # 08: 5c: save helper that can use the picker, wired into pattern and song exports
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 1 · **Plan refs:** Phase 5, D1, D6, R9
 

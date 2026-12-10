@@ -4,8 +4,9 @@ Tickets that implement [apps/desktop/PLAN.md](../../apps/desktop/PLAN.md), the m
 from the Tauri POC ([POC_REPORT.md](../../apps/desktop/POC_REPORT.md)). One file per ticket in
 [`issues/`](issues/). Each ticket's `Blocked by` list is the source of truth; this page is an overview.
 
-62 tickets: 48 `ready-for-agent` and 14 `ready-for-human` (marked **H**: hardware
-runs on the EP-133 or a decision only the author can make).
+62 tickets: 48 for an agent and 14 for a human (marked **H**: hardware
+runs on the EP-133 or a decision only the author can make). A ticket whose work has landed has
+`Status: done`.
 
 ## Waves
 

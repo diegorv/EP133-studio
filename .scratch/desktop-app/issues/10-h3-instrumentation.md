@@ -1,6 +1,6 @@
 # 10: Spike H3: per-page timestamp taps and a join script (throwaway branch)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** spike · **Size:** M · **Wave:** 1 · **Plan refs:** H3, Phase 6, R8, D2
 

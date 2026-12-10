@@ -1,6 +1,6 @@
 # 03: HARDWARE_CHECKLIST.md with the D8 items, the deep-dive additions and a results table
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 1 · **Plan refs:** D5, D6, D7, D8, D9, Phase 1, Phase 2, Phase 4, Phase 5, Phase 6, Phase 7, H1, H2, H3, R3, R4, R10
 
