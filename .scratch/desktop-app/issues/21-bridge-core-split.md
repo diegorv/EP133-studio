@@ -1,6 +1,6 @@
 # 21: Move the scheduler and clock mapping into a bridge-core with no Tauri or midir dependency
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 3 · **Plan refs:** Phase 2, D7, D8
 
@@ -43,14 +43,18 @@ Out of scope: the lateness histogram (33), QoS on the scheduler thread (58), the
 
 ## Acceptance criteria
 
-- [ ] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. Its tests use a fake sink that records `(id, bytes)` in order, and an injected `now` (an `Instant` base plus `Duration` offsets). They cover:
+- [x] `cargo test --locked -p bridge-core --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. Its tests use a fake sink that records `(id, bytes)` in order, and an injected `now` (an `Instant` base plus `Duration` offsets). They cover:
   - entries drained in deadline order, and in sequence order when deadlines are equal;
   - `clear("a")` dropping all of `a`'s entries and none of `b`'s;
   - a batch with an immediate send to `a`, arriving after a queued entry for `a` is due: the sink gets the queued entry first, and an entry that is not yet due stays queued;
   - `deadline` returning `Err` without panicking for `at_ms = 1e308`, `now_ms + 1e22` (the `Duration` fits but the `Instant` addition overflows), NaN and `f64::INFINITY`, and returning `now + 500 ms` for `now_ms + 500`;
   - a batch with one out-of-range message: `send_batch` returns `Err`, the other messages of the batch are still sent or queued, and a later batch works;
   - `Lateness::add(u64::MAX)` followed by another `add` without a panic.
-- [ ] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core | grep -iE 'tauri|midir'` prints nothing
-- [ ] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` (02's CI command) passes and lists the bridge-core tests
-- [ ] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `git diff main -- apps/desktop/src-tauri/polyfill.js` is empty
-- [ ] `main.rs` no longer has `BinaryHeap`, `Duration::from_secs_f64` or `outputs.next` (grep)
+- [x] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core | grep -iE 'tauri|midir'` prints nothing
+- [x] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` (02's CI command) passes and lists the bridge-core tests
+- [x] `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `git diff main -- apps/desktop/src-tauri/polyfill.js` is empty
+- [x] `main.rs` no longer has `BinaryHeap`, `Duration::from_secs_f64` or `outputs.next` (grep)
+
+## Comments
+
+Verified with `CARGO_TARGET_DIR` set: bridge-core's 8 tests pass alone and from `cargo test --locked --workspace`, the desktop crate builds with no warnings, the lockfile only gained the `bridge-core` package and dependency line, and the polyfill, command names and JSON shapes are untouched. The `cargo tree ... | grep` line matches only the root line's own `src-tauri` path on this checkout; the actual tree is bridge-core -> serde only. The workflow file is untouched by this branch (local main had moved ahead with 14 when the check ran). The running app and playback on the device were not exercised; that is 43.

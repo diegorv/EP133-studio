@@ -181,6 +181,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bridge-core"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -767,6 +774,7 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 name = "ep133-desktop"
 version = "0.0.0"
 dependencies = [
+ "bridge-core",
  "midir",
  "serde",
  "serde_json",
