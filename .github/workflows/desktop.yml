@@ -1,0 +1,101 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    paths:
+      - apps/desktop/**
+      - apps/studio/**
+      - packages/**
+      - crates/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/desktop.yml
+  push:
+    branches:
+      - feat/desktop-*
+      - docs/desktop-*
+    paths:
+      - apps/desktop/**
+      - apps/studio/**
+      - packages/**
+      - crates/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/desktop.yml
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain (with wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # The desktop app is a standalone workspace with its own Cargo.lock and target/.
+      - name: Cache Cargo crates and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
+      - name: Cache wasm-bindgen CLI
+        uses: actions/cache@v4
+        with:
+          path: target/koii-wasm-tools
+          key: ${{ runner.os }}-wasm-bindgen-0.2.130
+
+      - name: Install wasm-bindgen CLI (0.2.130)
+        run: |
+          if [ ! -x target/koii-wasm-tools/bin/wasm-bindgen ]; then
+            cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli
+          fi
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build WASM bindings for the Studio
+        run: pnpm --filter @ep133/studio build:wasm
+
+      - name: Lint the Studio
+        run: pnpm lint:studio
+
+      - name: Typecheck the Studio
+        run: pnpm --filter @ep133/studio typecheck
+
+      - name: Test the Studio
+        run: pnpm test:studio
+
+      - name: Test the Rust workspace
+        run: cargo test --locked --workspace
+
+      - name: Test the desktop app crate
+        run: cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml

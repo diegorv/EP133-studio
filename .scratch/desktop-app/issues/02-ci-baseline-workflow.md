@@ -44,9 +44,9 @@ Phase 3, landed early so the refactor-heavy phases have CI from the start. Creat
 ## Acceptance criteria
 
 Agent part:
-- [ ] `.github/workflows/desktop.yml` has the triggers, paths filter, concurrency group, job id `test` and steps listed above, in that order. `actionlint` reports no errors if it is installed; otherwise the YAML parses (for example `ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`)
+- [x] `.github/workflows/desktop.yml` has the triggers, paths filter, concurrency group, job id `test` and steps listed above, in that order. `actionlint` reports no errors if it is installed; otherwise the YAML parses (for example `ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`)
 - [ ] On a clean checkout on macOS (no `apps/studio/src/api/ep133/generated/`, no `node_modules`), the job's `run:` commands pass when run locally in the workflow's order, and the output tail of each is pasted into the PR or under `## Comments`
-- [ ] `git diff main -- .github/workflows/deploy-web.yml` is empty, and that file still has only `workflow_dispatch`
+- [x] `git diff main -- .github/workflows/deploy-web.yml` is empty, and that file still has only `workflow_dispatch`
 
 Author part (an agent does it only if the author allows pushes to the fork; see the CI question below):
 - [ ] The workflow is green on a PR or a `feat/desktop-*` / `docs/desktop-*` branch, and the run is linked under `## Comments`
@@ -56,3 +56,33 @@ Author part (an agent does it only if the author allows pushes to the fork; see 
 
 - Plan order: may PLAN.md be changed to land CI early (02) and run H3 (10, 20) before Phase 2? The tickets are built that way, but 04 deliberately does not rewrite the plan's phase order without your OK. For 02 this also means the deliberate-red check (42) runs after 36, so it no longer gates merging this workflow, as Phase 3's acceptance says it should.
 - CI (02/14/42): may agents push throwaway branches and commits to the fork to prove the workflow, including the deliberately broken test? Should the desktop workflow be a required status check given its paths filter, and should the .app be uploaded as an artifact? Should the Rust toolchain be pinned with rust-toolchain.toml (it also affects the web deploy)?
+
+## Comments
+
+Clean-checkout run on macOS (Node v26.14.0 locally, pnpm 10.30.2, rustc 1.98.1). `actionlint .github/workflows/desktop.yml` reports no errors; the YAML also parses with `ruby -ryaml`.
+
+- `cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli` (guarded) — exit 0:
+  ```
+      Finished `release` profile [optimized] target(s) in 1m 20s
+    Installing .../target/koii-wasm-tools/bin/wasm-bindgen
+     Installed package `wasm-bindgen-cli v0.2.130`
+  ```
+- `pnpm install --frozen-lockfile` — exit 0:
+  ```
+  Packages: +328
+  Progress: resolved 328, reused 328, downloaded 0, added 328, done
+  Done in 4.5s using pnpm v10.30.2
+  ```
+- `pnpm --filter @ep133/studio build:wasm` — exit 0:
+  ```
+     Compiling koii-wasm v0.1.0 (...)
+      Finished `release` profile [optimized] target(s) in 1m 06s
+  ```
+- `pnpm lint:studio` — exit 1:
+  ```
+  src/components/sounds/DesignControls.tsx:220:16 lint/suspicious/noArrayIndexKey
+    × Avoid using the index of an array as key property in an element.
+  Found 1 error.
+  ```
+  This file is unchanged from `main` (`git blame` points at c1901ee, 2026-12-01), so the failure is pre-existing and not caused by this workflow. Following the ticket brief, the workflow was not weakened, the step was not skipped, and the remaining commands (`typecheck`, `test:studio`, both `cargo test` runs) were not executed. The second acceptance box stays open until the lint error is fixed on `main` and the full run is repeated.
+- The Author part boxes stay unticked: agents may not push to the fork, so the green run and the second rust-cache run wait for the owner.
