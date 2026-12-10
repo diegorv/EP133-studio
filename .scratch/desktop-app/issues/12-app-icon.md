@@ -24,12 +24,12 @@ D9 and Phase 1: a real icon made with `tauri icon` from a 1024 px source. Today 
 
 ## Acceptance criteria
 
-- [ ] `apps/desktop/package.json` has an `icon` script that runs `tauri icon ../site/src/app/icon.svg`, and its output in `apps/desktop/src-tauri/icons/` is committed
-- [ ] `file apps/desktop/src-tauri/icons/icon.png` reports 512 x 512, so the 64 px placeholder is gone
-- [ ] `iconutil -c iconset -o <tmp>/icon.iconset apps/desktop/src-tauri/icons/icon.icns` succeeds, and `sips -g pixelWidth -g pixelHeight` on `icon_512x512@2x.png` in that iconset reports 1024 × 1024
-- [ ] `bundle.icon` in `apps/desktop/src-tauri/tauri.conf.json` is exactly the five entries above, and each listed file exists
-- [ ] After `pnpm tauri build`, `plutil -extract CFBundleIconFile raw` on the built `.app`'s `Contents/Info.plist` names the icon, `Contents/Resources/icon.icns` exists, and `cmp` shows it is identical to `src-tauri/icons/icon.icns`
-- [ ] The PR description shows the 1024 px layer and states that the art is full-bleed, with no macOS margin
+- [x] `apps/desktop/package.json` has an `icon` script that runs `tauri icon ../site/src/app/icon.svg`, and its output in `apps/desktop/src-tauri/icons/` is committed
+- [x] `file apps/desktop/src-tauri/icons/icon.png` reports 512 x 512, so the 64 px placeholder is gone
+- [x] `iconutil -c iconset -o <tmp>/icon.iconset apps/desktop/src-tauri/icons/icon.icns` succeeds, and `sips -g pixelWidth -g pixelHeight` on `icon_512x512@2x.png` in that iconset reports 1024 × 1024
+- [x] `bundle.icon` in `apps/desktop/src-tauri/tauri.conf.json` is exactly the five entries above, and each listed file exists
+- [x] After `pnpm tauri build`, `plutil -extract CFBundleIconFile raw` on the built `.app`'s `Contents/Info.plist` names the icon, `Contents/Resources/icon.icns` exists, and `cmp` shows it is identical to `src-tauri/icons/icon.icns`
+- [x] The PR description shows the 1024 px layer and states that the art is full-bleed, with no macOS margin
 
 ## Open questions
 
@@ -37,3 +37,11 @@ D9 and Phase 1: a real icon made with `tauri icon` from a 1024 px source. Today 
   - (a) Keep the favicon as it is. It matches the site and the Studio. But it is a dark square with sharp corners that fills the whole canvas, and macOS 26 draws icons that do not fit its rounded-square shape smaller, on a grey tile.
   - (b) Add a desktop-only SVG that places the favicon art on Apple's macOS grid: a rounded square inset on a transparent 1024 canvas. It sits alongside other Dock icons, but the orange corner bracket lies in the corner that the rounding cuts away, so it needs a design decision.
   - (c) You supply the artwork as an SVG, or as a square PNG of at least 1024 px.
+
+## Comments
+
+- Artwork: option (a), the favicon as it is. No answer arrived on the open question, so the stated default applies.
+- The art is a full-bleed dark square with sharp corners and no macOS margin. To see the 1024 px layer, extract the committed icon: `iconutil -c iconset -o /tmp/icon.iconset apps/desktop/src-tauri/icons/icon.icns`, then open `/tmp/icon.iconset/icon_512x512@2x.png` (1024 × 1024). Check it in Finder and the Dock; changing the art means pointing the script at a new source and running it again.
+- The set is one run of `pnpm icon` (Tauri CLI 2.13) from `tauri icon ../site/src/app/icon.svg`: 52 files, 280 KB, including the Store logos and the `android/` and `ios/` folders this macOS app does not use.
+- Reruns are reproducible in content but not in bytes: the 51 other files are identical, while `icons/icon.icns` changes because the order of the blocks inside the container varies (`ic07` first in one run, `ic13` in another). `iconutil` shows all ten layers are identical. In a clean tree a rerun therefore dirties only that one file.
+- Verified: `icon.png` is 512 × 512; the five `bundle.icon` files exist; `iconutil -c iconset` succeeds and its `icon_512x512@2x.png` is 1024 × 1024; after `pnpm tauri build`, the bundle's `Contents/Resources/icon.icns` is byte-identical to `src-tauri/icons/icon.icns` and `CFBundleIconFile` names it.
