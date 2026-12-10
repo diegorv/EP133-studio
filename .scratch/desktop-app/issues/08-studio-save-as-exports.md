@@ -107,7 +107,7 @@ Commands, from the repo root. On a clean checkout, first run `pnpm install` and 
 
 ## Acceptance criteria
 
-- [ ] `download.test.ts` covers each outcome in section 1:
+- [x] `download.test.ts` covers each outcome in section 1:
   - the picker is called before `produce`, and the writes happen in order (`createWritable`, `write` with the asset bytes, `close`);
   - an `AbortError` gives `cancelled` with no `produce` and no toast;
   - another picker error gives `failed` with a `saveFailed` toast and no `produce`;
@@ -115,12 +115,12 @@ Commands, from the repo root. On a clean checkout, first run `pnpm install` and 
   - a `write` or `close` failure calls `abort` and gives `failed` with a `saveFailed` toast;
   - both `signal` cases give `cancelled` with no toast;
   - the fallback downloads `asset.filename` with `asset.mime`, and a fallback `produce` failure toasts `exportFailed`.
-- [ ] The `beat.test.tsx` tests show that selecting the MIDI menu item opens the picker before any export fetch, and that a cancelled picker never fetches `/api/midi` and shows no toast.
-- [ ] The existing `song.test.tsx` download test passes unchanged, and the new song test shows the picker opening inside the click with `pattern.mid`.
-- [ ] The global declaration file's handle and writable types declare only `createWritable`, `write`, `close` and `abort`. No Studio code reaches the picker or the writable through `any` or a cast.
-- [ ] `saveFailed` exists in both locales. The i18n parity test (`i18n.test.tsx`, "keeps full structural key parity between en and zh-CN catalogs") passes.
-- [ ] `downloadAsset` and `downloadBlob` keep their signatures and behaviour.
-- [ ] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
+- [x] The `beat.test.tsx` tests show that selecting the MIDI menu item opens the picker before any export fetch, and that a cancelled picker never fetches `/api/midi` and shows no toast.
+- [x] The existing `song.test.tsx` download test passes unchanged, and the new song test shows the picker opening inside the click with `pattern.mid`.
+- [x] The global declaration file's handle and writable types declare only `createWritable`, `write`, `close` and `abort`. No Studio code reaches the picker or the writable through `any` or a cast.
+- [x] `saveFailed` exists in both locales. The i18n parity test (`i18n.test.tsx`, "keeps full structural key parity between en and zh-CN catalogs") passes.
+- [x] `downloadAsset` and `downloadBlob` keep their signatures and behaviour.
+- [x] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
 
 ## Open questions
 
@@ -130,3 +130,7 @@ Commands, from the repo root. On a clean checkout, first run `pnpm install` and 
 
   The alternative gives better names but changes what users see and needs a filename sanitiser (18 extracts one for samples). Only the picker suggestion would change: the fallback keeps the transport's name.
 - Empty file after a failed export. Chrome creates the file at pick time, so exporting a pattern with errors leaves a 0-byte file next to the `exportFailed` toast. The default here is to accept that. The alternative is to disable the Export items while the editor store has `issues`, which is a small UI change outside this helper.
+
+## Comments
+
+Verified with the 12 outcomes in `download.test.ts`, both picker cases in `beat.test.tsx`, the unchanged and new `song.test.tsx` download cases, the i18n parity test, `pnpm test:studio` (28 files, 163 tests), `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck`. `git diff main` for the sample, browser transport and device folders is empty. Not checked: real Chrome picker behaviour, since jsdom only exercises the stubbed picker. Both open questions took the ticket defaults: `pattern.mid` / `pattern.musicxml` for both screens, and a failed export may leave an empty file.
