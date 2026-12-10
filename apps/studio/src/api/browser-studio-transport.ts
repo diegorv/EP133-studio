@@ -3,6 +3,7 @@ import { downloadBlob } from "@/components/ui/download";
 import { BrowserTransport, type BrowserTransportOptions, midiAccessError } from "./browser-transport";
 import { debugLog, isDebugLogEnabled, summarize } from "./debug-log";
 import type { DevicePad, JobResult, Sound } from "./ep133/messages";
+import { sampleWavFilename } from "./sample-filename";
 import {
   CommandError,
   type CommandError as CommandErrorType,
@@ -2081,11 +2082,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
         signal?.throwIfAborted();
         return hw.readSample(slot, () => {});
       });
-      const stem = Array.from(`${String(slot).padStart(3, "0")} ${name}`)
-        .slice(0, 60)
-        .map((ch) => (/[\p{L}\p{N}_-]/u.test(ch) ? ch : "_"))
-        .join("");
-      return { bytes: wav.buffer, filename: `${stem}.wav`, mime: "audio/wav" };
+      return { bytes: wav.buffer, filename: sampleWavFilename(slot, name), mime: "audio/wav" };
     },
   };
 }

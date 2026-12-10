@@ -6,6 +6,7 @@ import { PackListPanel } from "@/components/sounds/PackListPanel";
 import { PadMapPanel } from "@/components/sounds/PadMapPanel";
 import { SampleLibrary } from "@/components/sounds/SampleLibrary";
 import { SoundDesigner } from "@/components/sounds/SoundDesigner";
+import { studioToaster } from "@/components/ui/toast";
 import { useDesignerStore } from "@/stores/designer-store";
 import { useDeviceStore } from "@/stores/device-store";
 import { usePacksStore } from "@/stores/packs-store";
@@ -420,6 +421,113 @@ describe("M4 sounds view components", () => {
     expect(screen.getByRole("button", { name: "Download (2)" })).toBeEnabled();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show waveform" })));
     expect(fetchMock).toHaveBeenCalledWith("/api/sample.wav?slot=101&preview=1", expect.anything());
+  });
+
+  function twoSoundFetch(sampleWav?: () => Promise<unknown>) {
+    const sounds = [
+      {
+        slot: 100,
+        name: "First snare",
+        seconds: 0.2,
+        bytes: 18800,
+        channels: 1,
+        samplerate: 46875,
+        ours: false,
+      },
+      {
+        slot: 101,
+        name: "Second snare",
+        seconds: 0.4,
+        bytes: 37600,
+        channels: 1,
+        samplerate: 46875,
+        ours: false,
+      },
+    ];
+    return vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/sample_directory") {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            result: { sounds, occupied: 2, empty: 997, bytes: 56400 },
+          }),
+        };
+      }
+      if (url.includes("/api/sample.wav") && sampleWav) return sampleWav();
+      return { ok: true, json: async () => ({ ok: true, result: null }) };
+    });
+  }
+
+  async function renderTwoSelectedSounds(fetchMock: ReturnType<typeof vi.fn>) {
+    useDeviceStore.setState({
+      directory: null,
+      loadingDirectory: false,
+      directoryError: null,
+      libraryBusy: false,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SampleLibrary />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Snare/i }));
+    const first = await screen.findByRole("button", { name: /100 First snare/ });
+    fireEvent.keyDown(first, { key: "ArrowDown", shiftKey: true });
+    return screen.getByRole("button", { name: "Download (2)" });
+  }
+
+  it("opens the zip save picker inside the download click", async () => {
+    const picker = vi.fn(() => new Promise<never>(() => {}));
+    vi.stubGlobal("showSaveFilePicker", picker);
+    const download = await renderTwoSelectedSounds(twoSoundFetch());
+
+    fireEvent.click(download);
+
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: "EP-133 Samples.zip",
+      types: [{ accept: { "application/zip": [".zip"] } }],
+    });
+  });
+
+  it("reads nothing and leaves no status when the download picker is cancelled", async () => {
+    const errorSpy = vi.spyOn(studioToaster, "error").mockImplementation(() => {});
+    const fetchMock = twoSoundFetch();
+    vi.stubGlobal(
+      "showSaveFilePicker",
+      vi.fn(async () => {
+        throw new DOMException("", "AbortError");
+      }),
+    );
+    const download = await renderTwoSelectedSounds(fetchMock);
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => /\/api\/sample\.wav\?slot=\d+$/.test(String(url))).length;
+    const before = reads();
+
+    fireEvent.click(download);
+    await waitFor(() => expect(download).toBeEnabled());
+
+    expect(reads()).toBe(before);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows Download failed when the device read fails", async () => {
+    const fetchMock = twoSoundFetch(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ ok: false, error: "device read failed" }),
+    }));
+    vi.stubGlobal(
+      "showSaveFilePicker",
+      vi.fn(async () => ({
+        createWritable: vi.fn(async () => ({ write: vi.fn(), close: vi.fn(), abort: vi.fn() })),
+      })),
+    );
+    const download = await renderTwoSelectedSounds(fetchMock);
+
+    fireEvent.click(download);
+
+    expect(await screen.findByText("Download failed")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Download failed");
   });
 
   it("switches category without auditioning its first sound on the device", async () => {

@@ -5,11 +5,10 @@ import { Input } from "@ep133/ui/input";
 import { MemoryDial } from "@ep133/ui/memory-dial";
 import { SelectField } from "@ep133/ui/select";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchSampleWav } from "@/api/client";
 import type { DeviceSound } from "@/api/types";
 import { drawWave } from "@/components/sounds/design-draw";
+import { downloadSamples } from "@/components/sounds/sample-library-audio";
 import { useConfirmAction } from "@/components/sounds/use-confirm-action";
-import { downloadAsset } from "@/components/ui/download";
 import { useDesignerStore } from "@/stores/designer-store";
 import { useDeviceStore } from "@/stores/device-store";
 import { useI18n } from "@/stores/i18n-store";
@@ -268,7 +267,7 @@ export function SamplesBackupAliasesPanel() {
                   </Button>
                   <PlainButton
                     type="button"
-                    onClick={() => void downloadAsset(fetchSampleWav(selectedSound.slot))}
+                    onClick={() => void downloadSamples([selectedSound])}
                     className="inline-flex h-6 items-center rounded-sm border border-line bg-te-white px-2 font-mono text-[10px] font-semibold text-te-ink hover:border-te-ink"
                   >
                     {messages.device.wav}

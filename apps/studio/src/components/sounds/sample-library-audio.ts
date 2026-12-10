@@ -1,7 +1,9 @@
 import { fetchSampleWav } from "@/api/client";
+import { sampleWavFilename } from "@/api/sample-filename";
+import type { BinaryAsset } from "@/api/transport";
 import type { SampleDirectoryEntry } from "@/api/types";
 import { bufferToWav, bytesToBase64 } from "@/audio/preview-output";
-import { downloadBlob } from "@/components/ui/download";
+import { type SaveResult, saveAsset } from "@/components/ui/download";
 
 export async function encodeSampleFile(file: File) {
   const audio = await new OfflineAudioContext(2, 1, 46875).decodeAudioData(await file.arrayBuffer());
@@ -21,20 +23,31 @@ export async function readSampleWave(slot: number, signal: AbortSignal): Promise
   return new OfflineAudioContext(1, 1, rate).decodeAudioData(wav);
 }
 
-export async function downloadSamples(sounds: SampleDirectoryEntry[]) {
-  const files: Record<string, Uint8Array<ArrayBuffer>> = {};
-  // The listing may only know a slot's file name; the download carries the sound's own name.
-  for (const sound of sounds) {
-    const { bytes, filename } = await fetchSampleWav(sound.slot);
-    files[filename] = new Uint8Array(bytes);
-  }
-
-  const single = Object.keys(files)[0];
-  if (!single) return;
+export async function downloadSamples(
+  sounds: Array<Pick<SampleDirectoryEntry, "slot" | "name">>,
+): Promise<SaveResult> {
+  const [first] = sounds;
+  if (!first) return "cancelled";
   const isArchive = sounds.length > 1;
-  const name = isArchive ? "EP-133 Samples.zip" : single;
-  const bytes = isArchive ? (await import("fflate")).zipSync(files, { level: 0 }) : files[name];
-  if (!bytes) return;
+  return saveAsset(
+    {
+      suggestedName: isArchive ? "EP-133 Samples.zip" : sampleWavFilename(first.slot, first.name),
+      types: isArchive
+        ? [{ accept: { "application/zip": [".zip"] } }]
+        : [{ accept: { "audio/wav": [".wav"] } }],
+    },
+    async () => {
+      if (!isArchive) return fetchSampleWav(first.slot);
 
-  downloadBlob(new Blob([bytes], { type: isArchive ? "application/zip" : "audio/wav" }), name);
+      const files: Record<string, Uint8Array<ArrayBuffer>> = {};
+      for (const sound of sounds) {
+        const { bytes, filename } = await fetchSampleWav(sound.slot);
+        files[filename] = new Uint8Array(bytes);
+      }
+      const zip = (await import("fflate")).zipSync(files, { level: 0 });
+      const bytes = new ArrayBuffer(zip.byteLength);
+      new Uint8Array(bytes).set(zip);
+      return { bytes, filename: "EP-133 Samples.zip", mime: "application/zip" } satisfies BinaryAsset;
+    },
+  );
 }

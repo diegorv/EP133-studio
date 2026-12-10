@@ -356,7 +356,7 @@ export function SampleLibrary() {
     choose(slot, "single", preview);
   }
 
-  function run(label: string, operation: () => Promise<void>, refresh = false) {
+  function run(label: string, operation: () => Promise<unknown>, refresh = false) {
     const device = useDeviceStore.getState();
     const connection = useStudioStore.getState().server?.connection;
     if (
@@ -374,8 +374,9 @@ export function SampleLibrary() {
     setStatus(label);
     const transfer = (async () => {
       try {
-        await operation();
-        setStatus(t("操作完成", "Done"));
+        const result = await operation();
+        if (result === "cancelled") setStatus("");
+        else setStatus(t("操作完成", "Done"));
       } catch (cause) {
         setFailure(true);
         setStatus(cause instanceof Error ? cause.message : String(cause));
@@ -783,7 +784,13 @@ export function SampleLibrary() {
             type="button"
             variant="outline"
             disabled={locked || !selectedOrActive.length}
-            onClick={() => void run(t("正在下载…", "Downloading…"), () => downloadSamples(selectedOrActive))}
+            onClick={() =>
+              void run(t("正在下载…", "Downloading…"), async () => {
+                const result = await downloadSamples(selectedOrActive);
+                if (result === "cancelled") return "cancelled";
+                if (result === "failed") throw new Error(t("下载失败", "Download failed"));
+              })
+            }
           >
             <Download size={13} />
             {t("下载", "Download")}
