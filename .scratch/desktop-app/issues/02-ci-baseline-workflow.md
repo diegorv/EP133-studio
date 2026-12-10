@@ -45,7 +45,7 @@ Phase 3, landed early so the refactor-heavy phases have CI from the start. Creat
 
 Agent part:
 - [x] `.github/workflows/desktop.yml` has the triggers, paths filter, concurrency group, job id `test` and steps listed above, in that order. `actionlint` reports no errors if it is installed; otherwise the YAML parses (for example `ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`)
-- [ ] On a clean checkout on macOS (no `apps/studio/src/api/ep133/generated/`, no `node_modules`), the job's `run:` commands pass when run locally in the workflow's order, and the output tail of each is pasted into the PR or under `## Comments`
+- [x] On a clean checkout on macOS (no `apps/studio/src/api/ep133/generated/`, no `node_modules`), the job's `run:` commands pass when run locally in the workflow's order, and the output tail of each is pasted into the PR or under `## Comments`
 - [x] `git diff main -- .github/workflows/deploy-web.yml` is empty, and that file still has only `workflow_dispatch`
 
 Author part (an agent does it only if the author allows pushes to the fork; see the CI question below):
@@ -78,11 +78,30 @@ Clean-checkout run on macOS (Node v26.14.0 locally, pnpm 10.30.2, rustc 1.98.1).
      Compiling koii-wasm v0.1.0 (...)
       Finished `release` profile [optimized] target(s) in 1m 06s
   ```
-- `pnpm lint:studio` — exit 1:
+- `pnpm lint:studio` — exit 0:
   ```
-  src/components/sounds/DesignControls.tsx:220:16 lint/suspicious/noArrayIndexKey
-    × Avoid using the index of an array as key property in an element.
-  Found 1 error.
+  Checked 128 files in 197ms. No fixes applied.
   ```
-  This file is unchanged from `main` (`git blame` points at c1901ee, 2026-12-01), so the failure is pre-existing and not caused by this workflow. Following the ticket brief, the workflow was not weakened, the step was not skipped, and the remaining commands (`typecheck`, `test:studio`, both `cargo test` runs) were not executed. The second acceptance box stays open until the lint error is fixed on `main` and the full run is repeated.
-- The Author part boxes stay unticked: agents may not push to the fork, so the green run and the second rust-cache run wait for the owner.
+- `pnpm --filter @ep133/studio typecheck` — exit 0 (`tsc -b` prints nothing).
+- `pnpm test:studio` — exit 0:
+  ```
+   Test Files  25 passed (25)
+        Tests  111 passed (111)
+     Duration  8.52s
+  ```
+- `cargo test --locked --workspace` — exit 0, 40 tests passed across the workspace test binaries (one suite has 0 tests), plus doc-tests with 0 tests:
+  ```
+  test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  ```
+- `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` — exit 0:
+  ```
+      Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 19s
+  running 0 tests
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+  ```
+The `noArrayIndexKey` error in `DesignControls.tsx` that blocked the first run was fixed in a separate commit on this branch. The Author part boxes stay unticked: agents may not push to the fork, so the green run and the second rust-cache run wait for the owner.
