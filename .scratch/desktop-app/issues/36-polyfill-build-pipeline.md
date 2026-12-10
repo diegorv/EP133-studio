@@ -6,37 +6,95 @@
 
 **What to build:**
 
-The Phase 2 build order.
-- Bootstrap entry:
-  - runs in the top frame only, and skips when native requestMIDIAccess exists;
-  - installs createWebMidi using invoke and Channel from @tauri-apps/api core, with channels created at open time;
-  - logs through 25's log path, replacing the Phase 1 stopgap;
-  - leaves a hook point outside the Web MIDI early return, so 44 and 45 can install shims there;
-  - carries 27's navigator.locks shim if the polyfill option was chosen. If the localhost option was chosen, check the IIFE and IPC against that origin.
-- A Vite library config: iife format, a name, a dedicated gitignored output folder, and no public-dir copy.
-- A build:polyfill script, chained into beforeDevCommand and beforeBuildCommand.
-- build.rs fails with a clear message when the file is missing.
-- The Rust embed points at the new file, and the POC polyfill is deleted.
-- withGlobalTauri is set to false. Tauri 2.13's source shows its internals are injected before user init scripts; confirm it at runtime too.
-- In the same change, the CI workflow runs build:polyfill before cargo test and before 14's tauri build job, which skips beforeBuildCommand. CI never goes red.
-- Update the README's dev flow.
-- The deliberately broken CI check is in 42.
+The Phase 2 build order. 15 wrote the `createWebMidi` factory and `createPollPortSource` in `apps/desktop/src/webmidi/` but wired nothing into the app. This ticket adds the bootstrap that installs them, builds it with Vite into one IIFE file, embeds that file in place of `apps/desktop/src-tauri/polyfill.js`, deletes the POC polyfill, and adds the build to the Tauri hooks and to CI in the same change, so CI never goes red.
+
+What the POC does today, and what has to survive: `polyfill.js` is an unbundled IIFE that `main.rs` embeds with `.initialization_script(include_str!("../polyfill.js"))` on the `main` window built in `.setup()`. It returns at once in a non-top frame (`window.top !== window`). It logs a `webview probe:` line, then returns without installing anything when native `navigator.requestMIDIAccess` exists. It reaches Tauri through `window.__TAURI__.core` (`invoke`, `Channel`), so `app.withGlobalTauri` is `true` in `tauri.conf.json`. After 25 and 32, its `log()` goes through the `log_lines` app command.
+
+1. **Bootstrap, test-first.** `apps/desktop/src/bootstrap.ts` exports `bootstrap(win, options)` and has no side effects at import. `win` is a structural subset of `Window` (`top`, `isSecureContext`, `navigator` with `userAgent`, `locks` and `requestMIDIAccess`), so tests pass plain objects. `options` is `{ log, createWebMidi, shims }`: `log(message)`, a `createWebMidi()` thunk that returns `{ requestMIDIAccess }`, and `shims: { name: string; install(): void }[]`. In order:
+   - If `win.top !== win`, return. Nothing is installed, no shim runs, nothing is logged.
+   - Run each shim's `install()` inside try/catch. A throw logs `shim <name> failed: <error>` and the next step still runs. This list is the hook point for code that must run even when native Web MIDI exists: 27's `navigator.locks` shim, 44's debug sink, 45's `showSaveFilePicker`.
+   - If `win.navigator.requestMIDIAccess` already exists, leave it as it is and do not call `createWebMidi`. Otherwise call it once and set `win.navigator.requestMIDIAccess` to a wrapper around its `requestMIDIAccess` (cast; the factory's types do not match lib.dom's, see 15). The wrapper logs once, when the first call settles: `first requestMIDIAccess: inputs=<n> outputs=<m>` (the access's map sizes), or `first requestMIDIAccess failed: <error>`. It returns or rejects with exactly what the factory gave.
+   - Log one start line, synchronously in this call: `bootstrap webmidi=<installed|native> isSecureContext=<bool> locks=<bool> ua=<userAgent>`. It replaces the POC's `webview probe:` line.
+2. **Entry.** `apps/desktop/src/main.ts` is the only module with side effects and the only one that reads globals. It imports `invoke` and `Channel` from `@tauri-apps/api/core` and calls `bootstrap(window, …)` with:
+   - ``log = (message) => invoke("log_lines", { lines: [`[desktop] ${message}`] }).catch(() => {})``. 25's command, one entry per call. A failed log call never breaks MIDI. The `[desktop]` tag replaces 32's `[tauri-poc]`;
+   - `createWebMidi: () => createWebMidi({ invoke, createChannel: () => new Channel(), clock: performance, log, ports: createPollPortSource({ invoke, timers: { setInterval: (handler, ms) => window.setInterval(handler, ms) } }) })`. Channels are created at open time, inside the factory. The same `log` carries 15's port-transition lines (`port input appeared id=… name="…"` and the others), which 03's HC-15, 40, 49 and 57 read;
+   - `shims`: empty, unless 27 took the polyfill option (item 7).
+
+   Every IPC call reads `window.__TAURI_INTERNALS__` when it is made. The start line is the only call made while the init script runs, so its presence in the log proves at runtime that Tauri's scripts ran first. The source already says so: Tauri 2.13's `prepare_pending_webview` (`crates/tauri/src/manager/webview.rs`) pushes `__TAURI_INTERNALS__` and the IPC scripts, then appends the user's initialization scripts.
+3. **Vite build.** In `apps/desktop`:
+   - devDependency `vite` `^8.4.0` (the Studio's version);
+   - `vite.config.ts` with `build.lib`: `entry: "src/main.ts"`, `formats: ["iife"]`, `name: "Ep133DesktopPolyfill"` (Vite requires a name for `iife`; the entry exports nothing, so no global is set), `fileName: () => "polyfill.js"`. Set `build.outDir: "dist"`, `publicDir: false` and `emptyOutDir: true`;
+   - add `vite.config.ts` to `tsconfig.json`'s `include`. `vitest.config.ts` from 15 takes precedence for vitest, so the test setup does not change;
+   - script `"build:polyfill": "vite build"`;
+   - `pnpm install` at the repo root, and commit `pnpm-lock.yaml`.
+
+   The output is `apps/desktop/dist/polyfill.js`. The root `.gitignore` already ignores `dist/`, so no `.gitignore` change. Nothing else writes to `apps/desktop/dist`: `frontendDist` is `../../studio/dist`.
+4. **Rust.**
+   - `apps/desktop/src-tauri/build.rs`: before `tauri_build::build()`, compute `<CARGO_MANIFEST_DIR>/../dist/polyfill.js`. Print `cargo:rerun-if-changed=<path>`, so that a deleted file reruns the script and hits this guard instead of the raw `include_str!` error. If the file is missing, panic with a message that names the path and the fix: `run \`pnpm --filter @ep133/desktop build:polyfill\``. Otherwise print `cargo:rustc-env=EP133_POLYFILL_PATH=<path>`. Plain `cargo build`, `cargo run` and `cargo test` do not run the `before*` hooks, which is why the guard exists. `include_str!` would fail anyway; the guard only makes the message clear.
+   - In the window builder in the Rust entry module (today `.setup()` in `src/main.rs`; 21–25 may have moved code around it), use `.initialization_script(include_str!(env!("EP133_POLYFILL_PATH")))`. Change no other call in the chain.
+   - Delete `apps/desktop/src-tauri/polyfill.js`. Rewrite the header comment of `src/main.rs`, which names `polyfill.js`, to point at `apps/desktop/src/`.
+   - `tauri.conf.json`: set `app.withGlobalTauri` to `false`. Nothing reads `window.__TAURI__` any more. `capabilities/default.json` does not change: `log_lines` and the `midi_*` commands are app commands, which 25 shows are not checked against capabilities from local origins.
+5. **Hooks**, in `tauri.conf.json` `build`. Prepend the polyfill build and keep the commands 01 and 11 wrote:
+   - `beforeDevCommand`: `pnpm --filter @ep133/desktop build:polyfill && ` followed by 11's command. The polyfill build is a one-shot that finishes before Vite starts, and the Tauri CLI compiles the Rust app only once the dev URL answers, so the file exists by then.
+   - `beforeBuildCommand`: `pnpm --filter @ep133/desktop build:polyfill && pnpm --filter @ep133/studio build`.
+   - There is no watch mode. After editing `apps/desktop/src/`, restart `pnpm tauri dev`. The output folder is outside `src-tauri`, so the Tauri dev watcher does not see it.
+6. **CI**, in `.github/workflows/desktop.yml` (02, 14, 15). Add a step `pnpm --filter @ep133/desktop build:polyfill`:
+   - in job `test`, right before the `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` step. The root-workspace `cargo test` step does not compile `src-tauri` and needs nothing;
+   - in job `tauri-build`, right before the `tauri build` step. 14 empties `beforeBuildCommand` there with `--config` (or a config file, whichever its step comment names), so the hook's polyfill build does not run.
+   Both jobs already run `pnpm install --frozen-lockfile` earlier.
+7. **27's outcome.** Read 27's result in `apps/desktop/SPIKE_PROD_BUILD.md`, and record which case applies under `## Comments`:
+   - closed as not needed: nothing to do;
+   - polyfill option: move its standalone `navigator.locks` shim function out of `polyfill.js` into `apps/desktop/src/shims/locks.ts`. It takes the window it patches as an argument and installs only when `navigator.locks` is missing. Register it in `main.ts`'s `shims`, and give it a vitest for the call the browser transport makes: `request(name, { ifAvailable: true }, callback)` gets a lock while the name is free and `null` while it is held;
+   - localhost option: no code here. The release-app criterion below (log lines through `invoke`) proves that IPC works from that origin with 27's capability.
+8. **Docs.**
+   - `apps/desktop/README.md`: the polyfill is the TypeScript in `apps/desktop/src/`, built to `apps/desktop/dist/polyfill.js` by `pnpm tauri dev` and `pnpm tauri build`. Plain `cargo build` or `cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first. Restart `pnpm tauri dev` after editing `src/`. Polyfill lines in the log file are tagged `[desktop]`. Drop every mention of `src-tauri/polyfill.js` and `[tauri-poc]`.
+   - `apps/desktop/PLAN.md`, Phase 2 build order: once the start line has shown up in both runs below, replace the "If it does not, keep `withGlobalTauri: true` and use `window.__TAURI__`" fallback with the confirmed fact. 04 leaves this to this ticket.
+   - `POC_REPORT.md` stays as it is (history).
+
+Behaviour that changes with the POC's deletion: the page-side `bridge 5s:` stats line and its `midi_stats` call go away (15's factory never invokes `midi_stats`; Rust logs its own stats in 33).
+
+Out of scope: the factory and its tests (15, and 28, 35, 47, 49, 50 later); the Studio debug sink (44); the save picker and the dialog and fs plugin JS (45); the monotonic clock (46); the push port source and removing the poll (53); the Vite dev route `/__ep133-debug-log` in `apps/studio/vite.config.ts`; a watch mode for the polyfill; the deliberately broken CI check (42).
+
+Test commands, from the repo root: `pnpm test:desktop`, `pnpm --filter @ep133/desktop typecheck`, `pnpm --filter @ep133/desktop build:polyfill`, `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml`, and `pnpm tauri dev` / `pnpm tauri build` from `apps/desktop`. The log file is `~/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log` (25).
 
 **Blocked by:**
 
-- [14: CI: unsigned tauri build job that reuses one WASM and Studio build](14-ci-tauri-build-job.md)
+- [14: CI: unsigned tauri build job that builds the Studio once](14-ci-tauri-build-job.md)
 - [15: Desktop TS/Vitest scaffold and the createWebMidi factory with POC parity](15-webmidi-factory-scaffold.md)
 - [25: Production log file through tauri-plugin-log, with a log path for page lines](25-production-log-plugin.md)
 - [27: Gated: the D3 secure-context fallback, re-probed until every item passes](27-d3-fallback.md)
 
-**Unblocks:** 42, 43, 44, 45, 46, 53
+**Unblocks:** 31, 43, 44, 45, 46, 53
 
-**Parallel notes:** Touches the Tauri config hooks, the Rust embed, the CI workflow, the desktop package and lockfile, and the README. These overlap with 14, 15, 33 (stats consumer), 44 and 45.
+**Parallel notes:**
+- 32 edits `polyfill.js`, which this ticket deletes. If 32 is still open when this merges, its own gate closes it as superseded. If it merged first, its `[tauri-poc] port …` lines become the factory's `[desktop] port …` lines here, in the same format.
+- 33 reworks the POC's stats consumer. If 33 has not landed, the log has no periodic timing line between this merge and 33.
+- Shared files: `tauri.conf.json` (01, 11, 24, 27, 45); the window builder in the Rust entry module (21–25, 27, 45); the desktop workflow (02, 14, 15); the desktop `package.json` and `pnpm-lock.yaml` (01, 12, 15, 45); the README (11, 23, 24, 25, 32); PLAN.md (04, 25, 32). Merge one at a time.
+- 44 and 45 add entries to `shims` in `src/main.ts`, and 45 also adds plugin JS to the bundle.
 
 ## Acceptance criteria
 
-- [ ] cargo build without the built file fails with the clear message
-- [ ] `pnpm tauri dev` and the release build both load the new polyfill: ports are listed and the connect screen appears (agent check, no device)
-- [ ] Polyfill log lines reach the log file through invoke, with withGlobalTauri false
-- [ ] The CI cargo test and tauri build jobs both run build:polyfill and stay green
-- [ ] Any D3 shim from 27 lives in the bootstrap and has a vitest
+Agent part:
+- [ ] Tests are written first and seen failing, in `apps/desktop/src/__tests__/bootstrap.test.ts`, with plain fake `win` objects:
+  - a non-top frame installs nothing, runs no shim and logs nothing;
+  - with a native `requestMIDIAccess`, the same function stays, `createWebMidi` is not called, the shims run, and the start line says `webmidi=native`;
+  - without one, `requestMIDIAccess` is installed, the shims run, and the start line says `webmidi=installed`;
+  - a shim that throws is logged as `shim <name> failed: …`, and Web MIDI is still installed;
+  - the first call that resolves with an access holding 1 input and 2 outputs logs `first requestMIDIAccess: inputs=1 outputs=2`, a second call logs nothing, and a first call that rejects logs the failure and rejects with the same error.
+- [ ] `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass. `grep -nE '(^|[^.[:alnum:]_])(window|navigator|performance|console|fetch|__TAURI__)([^[:alnum:]_]|$)' apps/desktop/src/bootstrap.ts` prints nothing.
+- [ ] `pnpm --filter @ep133/desktop build:polyfill` leaves exactly one file, `apps/desktop/dist/polyfill.js`. `grep -nE '^(import|export) ' apps/desktop/dist/polyfill.js` and `grep -nE '__TAURI__[^_]' apps/desktop/dist/polyfill.js` print nothing, and `git status --porcelain` lists nothing under `apps/desktop/dist`.
+- [ ] With `apps/desktop/dist` deleted, `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` fails, and its output contains `pnpm --filter @ep133/desktop build:polyfill`. After `build:polyfill` it passes. Deleting the file again after a successful build gives the same message, not an `include_str!` error.
+- [ ] `apps/desktop/src-tauri/polyfill.js` is gone. `grep -rnE 'polyfill\.js|__TAURI__[^_]|tauri-poc' apps/desktop/src-tauri/src apps/desktop/src-tauri/tauri.conf.json` prints nothing. `grep -nE 'src-tauri/polyfill\.js|__TAURI__[^_]|tauri-poc' apps/desktop/README.md` prints nothing (the README does name `dist/polyfill.js`, see item 8). `tauri.conf.json` has `"withGlobalTauri": false`, and both `before*` commands start with `pnpm --filter @ep133/desktop build:polyfill &&` and still contain 01's and 11's commands. `capabilities/default.json` is unchanged.
+- [ ] Dev: with `apps/desktop/dist` deleted, `pnpm tauri dev` from `apps/desktop` builds the file and opens the window. After the connect screen loads, the log file has a new `[desktop] bootstrap webmidi=installed isSecureContext=true …` line and a `[desktop] first requestMIDIAccess: inputs=… outputs=…` line. No device needed.
+- [ ] Release: after `pnpm tauri build` from `apps/desktop`, the `.app` under `src-tauri/target/release/bundle/macos/`, started with no dev server, writes the same two lines. Under the localhost option this also proves IPC from that origin.
+- [ ] Port lines: with at least one MIDI port on the Mac (an EP-133, or an IAC Driver bus turned on in Audio MIDI Setup), the release run logs one `[desktop] port … appeared id=… name="…"` line per port after the first access. `grep -c '\[desktop\] port ' "$HOME/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log"` gives the same count before and after 60 idle seconds. If the Mac has no MIDI port, record that under `## Comments`; 43 then sees the lines with the device.
+- [ ] `.github/workflows/desktop.yml` has the `build:polyfill` step right before the src-tauri `cargo test` step in job `test`, and right before the `tauri build` step in job `tauri-build`. It parses (`actionlint`, or `ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`). Starting with no `apps/desktop/dist`, both jobs' `run:` commands pass when run locally on macOS in order (14's notes on `$RUNNER_TEMP` apply), and the output tails are pasted under `## Comments`.
+- [ ] 27's case (not needed, polyfill or localhost) is recorded under `## Comments`. If polyfill: `apps/desktop/src/shims/locks.ts` exists, is registered in `src/main.ts`, and has the vitest from item 7.
+- [ ] The README says what item 8 lists. PLAN.md's Phase 2 build order no longer has the `withGlobalTauri: true` fallback and states the runtime confirmation. `pnpm install --frozen-lockfile` passes, and `pnpm-lock.yaml` has `vite` under the `apps/desktop` importer.
+
+Author part (an agent does it only if the author allows pushes to the fork; see the CI question below):
+- [ ] The workflow is green with both jobs on a PR or a `feat/desktop-*` / `docs/desktop-*` branch, and the run is linked under `## Comments`.
+
+## Open questions
+
+- CI (02/14/42): may agents push throwaway branches and commits to the fork to prove the workflow, including the deliberately broken test? Should the desktop workflow be a required status check given its paths filter, and should the .app be uploaded as an artifact? Should the Rust toolchain be pinned with rust-toolchain.toml (it also affects the web deploy)?

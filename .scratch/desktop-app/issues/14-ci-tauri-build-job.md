@@ -1,4 +1,4 @@
-# 14: CI: unsigned tauri build job that reuses one WASM and Studio build
+# 14: CI: unsigned tauri build job that builds the Studio once
 
 **Status:** ready-for-agent
 
@@ -6,14 +6,42 @@
 
 **What to build:**
 
-Phase 3. Add a job to the desktop workflow that needs the test job.
-- Build the WASM and the Studio once.
-- Run the unsigned `pnpm tauri build` with a --config override that empties beforeBuildCommand. Prove that the override works; if it does not, fall back to an environment-flag wrapper. Record which one you used.
-- Never set the site's STUDIO_BASE.
-- Assert that the built .app contains the Studio index and the WASM asset.
-- Decide whether to upload the .app as a workflow artifact.
-- The build must pass without signing secrets, including after ad-hoc signing (24) lands.
-- From 36 on, this job also runs build:polyfill, because it skips beforeBuildCommand. Ticket 36 owns that change.
+Phase 3's `tauri build` step. Add a second job to `.github/workflows/desktop.yml` (created by 02) that builds the release `.app` with no signing secrets. The Studio is built once in this job, and the Tauri hook that would build it again is skipped.
+
+After 01, `apps/desktop/src-tauri/tauri.conf.json` has `build.beforeBuildCommand: "pnpm --filter @ep133/studio build"` and `build.frontendDist: "../../studio/dist"`. The Studio's `build` script (`apps/studio/package.json`) already runs the WASM build (`scripts/build-wasm.mjs`), `tsc -b` and `vite build`, so one command covers both. Each job runs on a fresh runner, so "once" means once in this job; 02's `test` job builds only the WASM, for typecheck.
+
+- Job id `tauri-build`, `runs-on: macos-latest`, `needs: test` (02's job id). Steps, in this order:
+  1. Steps 1 to 5 of the `test` job, copied as they are: checkout, pnpm, Node 22, Rust stable with `wasm32-unknown-unknown`, `Swatinem/rust-cache@v2` with the same two `workspaces` lines, the wasm-bindgen 0.2.130 cache and install, and `pnpm install --frozen-lockfile`. rust-cache adds the job id to its key by default, so this job keeps its own release-profile cache.
+  2. `pnpm --filter @ep133/studio build`. Do not call `apps/site/scripts/sync-studio.mjs` or `pnpm build:web`, and set no `STUDIO_BASE` anywhere in the workflow: `apps/studio/vite.config.ts` uses `process.env.STUDIO_BASE ?? "./"`, and the site's `/studio/` base breaks the app under `tauri://localhost`.
+  3. Check the Studio output before bundling. Each command must fail the step:
+     ```sh
+     test -f apps/studio/dist/index.html
+     grep -qF 'src="./assets/' apps/studio/dist/index.html
+     ls apps/studio/dist/assets/*.wasm
+     ```
+     The `grep` proves the base stayed relative. The `ls` proves the WASM asset was emitted.
+  4. Build with the hook emptied, and fail if it ran anyway:
+     ```sh
+     set -o pipefail
+     pnpm --filter @ep133/desktop tauri build --config '{"build":{"beforeBuildCommand":""}}' 2>&1 | tee "$RUNNER_TEMP/tauri-build.log"
+     if grep -q 'Running beforeBuildCommand' "$RUNNER_TEMP/tauri-build.log"; then echo "::error::beforeBuildCommand ran"; exit 1; fi
+     ```
+     `--config` merges inline JSON over `tauri.conf.json`. In the Tauri CLI source (`crates/tauri-cli/src/helpers/mod.rs`, `run_hook`), an empty script string is skipped, and a hook that runs logs `Running beforeBuildCommand ...`. If the pinned CLI (2.13.x, from 01) still runs the hook, use `null` instead, which removes the key. Name the value that worked in a comment above this step. The `grep` matches the hook's log line, not the bare word: pnpm echoes the script line with its appended arguments, so the `--config` value itself lands in the log.
+  5. Check that the bundle embeds this Studio build. Tauri compiles `frontendDist` into the executable through `tauri::generate_context!()` in `apps/desktop/src-tauri/src/main.rs`, so the `.app` holds no `index.html` or `.wasm` file to test with `test -f`. Look for the hashed WASM file name in the binary instead, as 01's acceptance does:
+     ```sh
+     shopt -s nullglob
+     apps=(apps/desktop/src-tauri/target/release/bundle/macos/*.app)
+     test "${#apps[@]}" -eq 1
+     bin=$(find "${apps[0]}/Contents/MacOS" -type f | head -n 1)
+     for wasm in apps/studio/dist/assets/*.wasm; do grep -qaF "$(basename "$wasm")" "$bin"; done
+     ```
+     The glob avoids hard-coding the product name, which 11 renames. Use `grep -a` on the binary, not `strings | grep -q`: under `pipefail`, `grep -q` exits early and `strings` fails with SIGPIPE.
+- No signing secrets. The job uses no `secrets.*`, no `APPLE_*` variables, and no notarization. Do not pass `--no-sign`, so CI signs the same way a local build does. Ad-hoc signing (`-`, from 24) needs no secrets.
+- The `.app` is not uploaded as a workflow artifact. The author can change that through the CI question below.
+- If a local run shows that the inline JSON gets mangled through `pnpm` arguments, pass a file instead (`--config` also takes a path to a JSON file). Keep that file next to `tauri.conf.json` and name it in the step comment.
+- Out of scope: `build:polyfill` in this job (36 adds it once the build skips the hook that would run it); the desktop vitest step (15); any change to `tauri.conf.json` (01's); `.github/workflows/deploy-web.yml`; signing, notarization and releases; a Rust toolchain pin; the deliberate-red check (42).
+
+To run the job's commands locally on macOS: use `/tmp` in place of `$RUNNER_TEMP`, and install wasm-bindgen with `cargo install --locked --version 0.2.130 --root target/koii-wasm-tools wasm-bindgen-cli`.
 
 **Blocked by:**
 
@@ -22,13 +50,23 @@ Phase 3. Add a job to the desktop workflow that needs the test job.
 
 **Unblocks:** 36
 
-**Parallel notes:** Same workflow file as 02, 15 and 36; serialize the edits.
+**Parallel notes:** Edits the same workflow file as 02, 15 and 36; serialize the edits. 15 adds a step to the `test` job, and 36 adds `build:polyfill` to both jobs. 24 changes the macOS signing in `tauri.conf.json`. This job must keep passing after that change, so 24's author should rerun step 5 locally.
 
 ## Acceptance criteria
 
-- [ ] The workflow builds the .app on macos-latest without running the Studio build twice (the log shows the hook was skipped)
-- [ ] The bundle assertion fails when the frontend is missing
-- [ ] The workflow passes on the branch, and the override method is recorded
+Agent part:
+- [ ] `.github/workflows/desktop.yml` has a `tauri-build` job with `needs: test` on `macos-latest`, with the steps above in order. `grep -nE 'secrets\.|APPLE_|STUDIO_BASE|sync-studio|build:web' .github/workflows/desktop.yml` prints nothing. `actionlint .github/workflows/desktop.yml` reports no errors if `actionlint` is installed; otherwise the YAML parses (`ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/desktop.yml`)
+- [ ] On macOS, starting with no `apps/studio/dist`, no `apps/studio/src/api/ep133/generated/` and no `apps/desktop/src-tauri/target/release`, the job's `run:` commands pass when run locally in order. The tauri build output has no `Running beforeBuildCommand` line. The output tail of each step is pasted into the PR or under `## Comments`
+- [ ] Each check fails when it should. Run locally, with the output pasted:
+  - without the `--config` override, step 4 fails on its `grep`;
+  - with `apps/studio/dist/assets/*.wasm` deleted, step 3 fails;
+  - with `apps/studio/dist` deleted, step 3 fails, and the `tauri build` command from step 4 on its own fails with `Unable to find your web assets`;
+  - after `STUDIO_BASE=/studio/ pnpm --filter @ep133/studio build`, step 3 fails on its `grep`
+- [ ] A comment above step 4 names the override that worked (`""` or `null`, inline or a file)
+- [ ] `git diff main -- .github/workflows/deploy-web.yml apps/desktop/src-tauri/tauri.conf.json` is empty
+
+Author part (an agent does it only if the author allows pushes to the fork; see the CI question below):
+- [ ] The workflow is green, with both jobs, on a PR or a `feat/desktop-*` / `docs/desktop-*` branch. The run is linked under `## Comments`, and the `tauri-build` log has no `Running beforeBuildCommand` line
 
 ## Open questions
 
