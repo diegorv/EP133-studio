@@ -23,6 +23,8 @@ interface PortDescriptor {
   id: string;
   name: string;
   state: PortState;
+  /** Bumped on every state change so a deferred reopen can tell it was overtaken. */
+  generation: number;
 }
 
 interface PortStateChangeEvent extends Event {
@@ -43,6 +45,8 @@ interface NativeConnection {
   holders: number;
   opening?: Promise<void>;
   closing?: Promise<void>;
+  /** A release emptied the holders while an open was in flight; close once it settles. */
+  closeDeferred: boolean;
   channel?: { onmessage: (bytes: number[]) => void };
   subscribers: Set<InputSink>;
 }
@@ -52,6 +56,11 @@ export interface NativeConnections {
   release(type: PortType, id: string): Promise<void>;
   /** The acquisition in flight for an id (close wait and open), so the send pump can wait for it. */
   pendingOpen(type: PortType, id: string): Promise<void> | undefined;
+  /** Re-invokes the native open for a port that came back, even if the record still looks open. */
+  reopen(type: PortType, id: string): Promise<void>;
+  holders(type: PortType, id: string): number;
+  /** Closes the native connection if no object holds it any more. */
+  closeIfUnheld(type: PortType, id: string): Promise<void>;
   addInputSink(sink: InputSink): void;
   removeInputSink(sink: InputSink): void;
 }
@@ -71,7 +80,14 @@ export function createNativeConnections(
     const key = `${type}:${id}`;
     let record = records.get(key);
     if (!record) {
-      record = { type, id, open: false, holders: 0, subscribers: new Set() };
+      record = {
+        type,
+        id,
+        open: false,
+        holders: 0,
+        closeDeferred: false,
+        subscribers: new Set(),
+      };
       records.set(key, record);
     }
     return record;
@@ -84,6 +100,19 @@ export function createNativeConnections(
   // `opening` covers the wait for a native close in flight as well as the open command,
   // so the send pump holds messages for the whole acquisition: Rust rejects a message
   // for an id that is not open yet.
+  const trackOpening = (record: NativeConnection, opening: Promise<void>): void => {
+    record.opening = opening;
+    // The next acquire must see the failure, not a settled promise.
+    void opening.then(
+      () => {
+        if (record.opening === opening) record.opening = undefined;
+      },
+      () => {
+        if (record.opening === opening) record.opening = undefined;
+      },
+    );
+  };
+
   const startOpen = (record: NativeConnection): Promise<void> => {
     const opening = (async () => {
       // A failed close must not wedge every later open on this id.
@@ -97,17 +126,53 @@ export function createNativeConnections(
       record.open = true;
       record.channel = channel;
     })();
-    record.opening = opening;
-    // The next acquire must see the failure, not a settled promise.
-    void opening.then(
-      () => {
-        if (record.opening === opening) record.opening = undefined;
-      },
-      () => {
-        if (record.opening === opening) record.opening = undefined;
-      },
-    );
+    trackOpening(record, opening);
     return opening;
+  };
+
+  // A returning port reopens even when the record still says `open`: Rust lost the
+  // connection before the unplug (39), so reusing the record would leave the object
+  // pointing at a dead handle. Rust replaces an existing entry for the id.
+  const startReopen = (record: NativeConnection): Promise<void> => {
+    const opening = (async () => {
+      while (record.closing) await record.closing.catch(() => {});
+      // Mark the record closed while the fresh open runs so an object that opens
+      // during the reopen waits for it instead of reusing the pre-unplug connection.
+      record.open = false;
+      const previous = record.channel;
+      if (previous) previous.onmessage = () => {};
+      record.channel = undefined;
+      const channel = record.type === "input" ? deps.createChannel() : undefined;
+      if (channel) channel.onmessage = (bytes) => fanOut(record, bytes);
+      await deps.invoke(
+        record.type === "input" ? "midi_open_input" : "midi_open_output",
+        record.type === "input" ? { id: record.id, onMessage: channel } : { id: record.id },
+      );
+      record.open = true;
+      record.channel = channel;
+    })();
+    trackOpening(record, opening);
+    return opening;
+  };
+
+  const closeRecord = async (record: NativeConnection): Promise<void> => {
+    record.open = false;
+    record.subscribers.clear();
+    const channel = record.channel;
+    record.channel = undefined;
+    // A payload already in flight from the old channel must not reach a new one.
+    if (channel) channel.onmessage = () => {};
+    const closing = deps
+      .invoke(record.type === "input" ? "midi_close_input" : "midi_close_output", {
+        id: record.id,
+      })
+      .then(() => undefined);
+    record.closing = closing;
+    try {
+      await closing;
+    } finally {
+      if (record.closing === closing) record.closing = undefined;
+    }
   };
 
   return {
@@ -133,21 +198,38 @@ export function createNativeConnections(
       if (record.holders <= 0) return;
       record.holders -= 1;
       if (record.holders > 0) return;
-      record.open = false;
-      record.subscribers.clear();
-      const channel = record.channel;
-      record.channel = undefined;
-      // A payload already in flight from the old channel must not reach a new one.
-      if (channel) channel.onmessage = () => {};
-      const closing = deps
-        .invoke(type === "input" ? "midi_close_input" : "midi_close_output", { id })
-        .then(() => undefined);
-      record.closing = closing;
-      try {
-        await closing;
-      } finally {
-        if (record.closing === closing) record.closing = undefined;
+      if (record.opening) {
+        // Closing now would race the open: Rust could end up with a fresh
+        // connection that no object holds. closeIfUnheld decides after it settles.
+        record.closeDeferred = true;
+        return;
       }
+      record.closeDeferred = false;
+      await closeRecord(record);
+    },
+
+    reopen(type, id) {
+      const record = recordFor(type, id);
+      // Several accesses can return in one pass, and a port can leave and come back
+      // while an earlier reopen is still in flight: one open command per id.
+      return record.opening ?? startReopen(record);
+    },
+
+    holders(type, id) {
+      return records.get(`${type}:${id}`)?.holders ?? 0;
+    },
+
+    async closeIfUnheld(type, id) {
+      const record = records.get(`${type}:${id}`);
+      if (!record) return;
+      if (record.opening) await record.opening.catch(() => {});
+      if (record.holders > 0) {
+        record.closeDeferred = false;
+        return;
+      }
+      if (!record.open && !record.closeDeferred) return;
+      record.closeDeferred = false;
+      await closeRecord(record);
     },
 
     addInputSink(sink) {
@@ -164,6 +246,14 @@ export function createNativeConnections(
   };
 }
 
+/** One access's pending port object while the factory reopens its id. */
+export interface PendingReturn {
+  readonly promise: Promise<MidiPort>;
+  settle(opened: boolean, error?: unknown): Promise<void>;
+  /** The port went away again: stay pending and let a waiting open() resolve. */
+  drop(): void;
+}
+
 export abstract class MidiPort extends EventTarget {
   readonly type: PortType;
   readonly id: string;
@@ -177,6 +267,11 @@ export abstract class MidiPort extends EventTarget {
   #wanted = false;
   #holding = false;
   #opening: Promise<this> | undefined;
+  #returning?: {
+    promise: Promise<MidiPort>;
+    resolve: (port: MidiPort) => void;
+    reject: (error: unknown) => void;
+  };
 
   constructor(
     type: PortType,
@@ -194,8 +289,11 @@ export abstract class MidiPort extends EventTarget {
   }
 
   open(): Promise<this> {
-    if (this.connection === "open" || this.connection === "pending") {
-      return Promise.resolve(this);
+    if (this.connection === "open") return Promise.resolve(this);
+    if (this.connection === "pending") {
+      // The UA reopens a pending port before it fires statechange; open() waits for
+      // that reopen. Without one in flight (35's disconnected open), it is already done.
+      return (this.#returning?.promise as Promise<this> | undefined) ?? Promise.resolve(this);
     }
     this.#wanted = true;
     if (this.#opening) return this.#opening;
@@ -239,7 +337,7 @@ export abstract class MidiPort extends EventTarget {
       return this;
     }
     // The port list may have dropped this id while the native open was in flight; the
-    // object then takes the pending path, so a returning port releases its reference.
+    // object then takes the pending path, so a returning port reopens it.
     this.connection = this.state === "disconnected" ? "pending" : "open";
     this.onOpen();
     return this;
@@ -258,12 +356,58 @@ export abstract class MidiPort extends EventTarget {
     if (this.connection === "open") this.connection = "pending";
   }
 
-  /** The port list shows this id again: a pending object closes and releases first. */
-  settlePending(): void {
-    if (this.connection !== "pending") return;
-    this.#wanted = false;
-    this.connection = "closed";
-    void this.#releaseHeld().catch(() => {});
+  /**
+   * The port list shows this id again: a pending object waits for the shared reopen.
+   * The returned handle settles after that open, or drops when the port goes again.
+   */
+  beginReopen(): PendingReturn | undefined {
+    if (this.connection !== "pending") return undefined;
+    let resolve!: (port: MidiPort) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<MidiPort>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    const deferred = { promise, resolve, reject };
+    this.#returning = deferred;
+    // Nothing may call open() while the port waits; an unobserved rejection is not an error.
+    void promise.catch(() => {});
+    return {
+      promise,
+      settle: (opened, error) => this.#settleReturn(deferred, opened, error),
+      drop: () => {
+        if (this.#returning === deferred) this.#returning = undefined;
+        deferred.resolve(this);
+      },
+    };
+  }
+
+  async #settleReturn(
+    deferred: {
+      promise: Promise<MidiPort>;
+      resolve: (port: MidiPort) => void;
+      reject: (error: unknown) => void;
+    },
+    opened: boolean,
+    error?: unknown,
+  ): Promise<void> {
+    if (this.connection === "pending" && this.state === "connected") {
+      if (opened) {
+        if (!this.#holding) {
+          // 35's disconnected open left this object pending without a native reference.
+          this.#holding = true;
+          await this.deps.native.acquire(this.type, this.id);
+        }
+        this.connection = "open";
+        this.onOpen();
+      } else {
+        this.connection = "closed";
+        await this.#releaseHeld();
+      }
+    }
+    if (this.#returning?.promise === deferred.promise) this.#returning = undefined;
+    if (opened) deferred.resolve(this);
+    else deferred.reject(new DOMException(describeError(error), "NotAllowedError"));
   }
 
   async #releaseHeld(): Promise<void> {
@@ -403,6 +547,46 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     target.dispatchEvent(event);
   };
 
+  interface ReturnEntry {
+    access: MidiAccess;
+    port: MidiPort;
+    pending: PendingReturn;
+  }
+
+  interface Reopen {
+    descriptor: PortDescriptor;
+    generation: number;
+    entries: ReturnEntry[];
+  }
+
+  const settleReturn = async (
+    descriptor: PortDescriptor,
+    generation: number,
+    entries: ReturnEntry[],
+    outcome: { opened: boolean; error?: unknown },
+  ): Promise<void> => {
+    const { type, id } = descriptor;
+    // The id can disappear (or disappear and return again) while the open is held:
+    // generation moves on, so this return leaves its objects pending and fires nothing.
+    if (descriptor.state !== "connected" || descriptor.generation !== generation) {
+      for (const { pending } of entries) pending.drop();
+      return;
+    }
+    if (outcome.opened) {
+      for (const { pending } of entries) await pending.settle(true);
+      deps.log(`port ${type} reopened id=${id}`);
+    } else {
+      for (const { pending } of entries) await pending.settle(false, outcome.error);
+      deps.log(`port ${type} reopen failed id=${id}: ${describeError(outcome.error)}`);
+    }
+    await native.closeIfUnheld(type, id);
+    // Each object was settled before its own event, which names its own object.
+    for (const { port, access } of entries) {
+      dispatch(port, port);
+      dispatch(port, access);
+    }
+  };
+
   const applyPortList = (list: PortList): void => {
     const changed: PortDescriptor[] = [];
     const seen = new Set<string>();
@@ -413,7 +597,7 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
         seen.add(key);
         const descriptor = ports.get(key);
         if (!descriptor) {
-          const created: PortDescriptor = { type, id, name, state: "connected" };
+          const created: PortDescriptor = { type, id, name, state: "connected", generation: 0 };
           ports.set(key, created);
           changed.push(created);
           deps.log(`port ${type} appeared id=${id} name="${name}"`);
@@ -425,6 +609,7 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
         }
         if (descriptor.state !== "connected") {
           descriptor.state = "connected";
+          descriptor.generation += 1;
           changed.push(descriptor);
           deps.log(`port ${type} appeared id=${id} name="${descriptor.name}"`);
         }
@@ -437,6 +622,7 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     for (const [key, descriptor] of ports) {
       if (!seen.has(key) && descriptor.state === "connected") {
         descriptor.state = "disconnected";
+        descriptor.generation += 1;
         changed.push(descriptor);
         deps.log(`port ${descriptor.type} disappeared id=${descriptor.id} name="${descriptor.name}"`);
       }
@@ -450,22 +636,51 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     }
 
     for (const access of live) access.refresh(ports.values(), deps);
+
     // The connection change is set on every object before any statechange, so one
     // event per object already shows both fields.
     for (const descriptor of changed) {
+      if (descriptor.state !== "disconnected") continue;
+      for (const access of live) {
+        access.portFor(descriptor.type, descriptor.id)?.prepareForDisconnect();
+      }
+    }
+
+    // A returning id reopens once, whatever the number of pending objects across
+    // accesses; their events wait for it. A record can still hold a reference after
+    // every access was dropped, so the holders check also reopens in that case.
+    const returns: Reopen[] = [];
+    for (const descriptor of changed) {
+      if (descriptor.state !== "connected") continue;
+      const entries: ReturnEntry[] = [];
       for (const access of live) {
         const port = access.portFor(descriptor.type, descriptor.id);
         if (!port) continue;
-        if (descriptor.state === "disconnected") port.prepareForDisconnect();
-        else port.settlePending();
+        const pending = port.beginReopen();
+        if (pending) entries.push({ access, port, pending });
       }
+      if (entries.length === 0 && native.holders(descriptor.type, descriptor.id) === 0) continue;
+      returns.push({ descriptor, generation: descriptor.generation, entries });
     }
+
     // Each access hears about the change on its own port object first, then on the
-    // access; the maps are already current when either handler runs.
+    // access; the maps are already current when either handler runs. A pending object
+    // waits for its reopen, so it is skipped here and dispatched from settleReturn.
+    for (const { descriptor, generation, entries } of returns) {
+      const { type, id } = descriptor;
+      const reopening = native.reopen(type, id);
+      void reopening.then(
+        () => void settleReturn(descriptor, generation, entries, { opened: true }),
+        (error: unknown) =>
+          void settleReturn(descriptor, generation, entries, { opened: false, error }),
+      );
+    }
+
     for (const descriptor of changed) {
       for (const access of live) {
         const port = access.portFor(descriptor.type, descriptor.id);
         if (!port) continue;
+        if (descriptor.state === "connected" && port.connection === "pending") continue;
         dispatch(port, port);
         dispatch(port, access);
       }
