@@ -309,8 +309,8 @@ export const usePadsStore = create<PadsStore>((set, get) => ({
     set({ status: `Reading ${target}…`, statusError: false });
     try {
       const res = await command("pads", { pad: target });
-      const first = res.pads[0];
-      if (!first || revision !== readRevision) return;
+      const updated = res.pads.find((pad) => pad.pad === target);
+      if (!updated || revision !== readRevision) return;
       if (res.project !== get().project) {
         invalidateReads();
         set({ ...unreadMap, project: res.project });
@@ -318,9 +318,9 @@ export const usePadsStore = create<PadsStore>((set, get) => ({
       set((state) => ({
         pads: {
           ...state.pads,
-          [first.pad]: { ...state.pads[first.pad], ...first },
+          [updated.pad]: { ...state.pads[updated.pad], ...updated },
         },
-        status: summarizePad(first, res.project),
+        status: summarizePad(updated, res.project),
         statusError: false,
       }));
       if (get().devicePort && !get().loaded) void get().loadMap();
