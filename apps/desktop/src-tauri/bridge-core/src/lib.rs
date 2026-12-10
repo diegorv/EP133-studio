@@ -137,6 +137,9 @@ impl Scheduler {
         now_ms: f64,
         sink: &mut dyn Sink,
     ) -> Result<(), String> {
+        // A due entry must go out before anything in this batch, or a new note-on can overtake the
+        // note-off it was meant to follow.
+        self.drain_due(now, &mut *sink);
         let mut failure: Option<String> = None;
         for message in messages {
             if message.clear {
@@ -253,6 +256,40 @@ mod tests {
         scheduler.drain_due(base + Duration::from_millis(100), &mut sink);
 
         assert_eq!(sink.sent, vec![("b".to_string(), vec![0x03])]);
+    }
+
+    #[test]
+    fn due_entries_are_sent_before_a_new_batch() {
+        let base = Instant::now();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        let batch = vec![
+            msg("a", 0x01, Some(NOW_MS + 10.0)),
+            msg("a", 0x02, Some(NOW_MS + 100.0)),
+        ];
+        scheduler
+            .send_batch(batch, base, NOW_MS, &mut sink)
+            .unwrap();
+        assert!(sink.sent.is_empty());
+
+        let batch = vec![msg("a", 0xAA, None)];
+        scheduler
+            .send_batch(
+                batch,
+                base + Duration::from_millis(20),
+                NOW_MS + 20.0,
+                &mut sink,
+            )
+            .unwrap();
+
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("a".to_string(), vec![0xAA])]
+        );
+        assert_eq!(
+            scheduler.next_deadline(),
+            Some(base + Duration::from_millis(100))
+        );
     }
 
     #[test]
