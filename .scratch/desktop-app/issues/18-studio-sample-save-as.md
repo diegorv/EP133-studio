@@ -65,16 +65,37 @@ Commands, from the repo root. On a clean checkout, first run `pnpm install` and 
 
 ## Acceptance criteria
 
-- [ ] `sample-filename.test.ts` covers the cases listed, and the browser studio transport's WAV download test passes unchanged with `146_VOX_LFREAQ_vocal.wav`.
-- [ ] `sample-library-audio.test.ts` shows the listing-based suggestion for one sound, `EP-133 Samples.zip` for several, no read before the helper is called, and the device filenames on the produced WAV and zip entries.
-- [ ] `sounds.test.tsx` shows that the library's picker opens inside the click with the zip name, that a cancel reads no sample and leaves no status, failure or toast, and that a failed read shows "Download failed".
-- [ ] `device.test.tsx` shows that the inspector's WAV button opens the picker inside the click with `701_custom_snare.wav`, and that a cancel adds no sample read.
-- [ ] No caller of `downloadAsset` remains in `SamplesBackupAliasesPanel.tsx`, and `sample-library-audio.ts` no longer imports `downloadBlob`.
-- [ ] The PR description states that the single-WAV picker suggestion now comes from the listing name, with the `146_146_pcm.wav` case, for the author's review.
-- [ ] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
+- [x] `sample-filename.test.ts` covers the cases listed, and the browser studio transport's WAV download test passes unchanged with `146_VOX_LFREAQ_vocal.wav`.
+- [x] `sample-library-audio.test.ts` shows the listing-based suggestion for one sound, `EP-133 Samples.zip` for several, no read before the helper is called, and the device filenames on the produced WAV and zip entries.
+- [x] `sounds.test.tsx` shows that the library's picker opens inside the click with the zip name, that a cancel reads no sample and leaves no status, failure or toast, and that a failed read shows "Download failed".
+- [x] `device.test.tsx` shows that the inspector's WAV button opens the picker inside the click with `701_custom_snare.wav`, and that a cancel adds no sample read.
+- [x] No caller of `downloadAsset` remains in `SamplesBackupAliasesPanel.tsx`, and `sample-library-audio.ts` no longer imports `downloadBlob`.
+- [x] The PR description states that the single-WAV picker suggestion now comes from the listing name, with the `146_146_pcm.wav` case, for the author's review.
+- [x] One commit touching only `apps/studio`. `git show HEAD | grep -i tauri` prints nothing. `pnpm test:studio`, `pnpm lint:studio` and `pnpm --filter @ep133/studio typecheck` pass.
 
 ## Open questions
 
 - Suggested name for one sample. The default here is `sampleWavFilename(slot, listing name)`. It matches today's name once names have loaded, but gives `146_146_pcm.wav` for a slot whose name is still loading. The existing test "names WAV files after the sound the device returned, not the listing's file name" shows the device name was chosen on purpose for this case. The alternatives:
   - when the listing name is still the slot's file name (`<digits>.pcm`), suggest `${slot padded}.wav`, the name the http transport already falls back to. That is a small extra rule in `sampleWavFilename`'s caller, with one more test;
   - keep the device name by reading before the picker. That breaks D6's picker-first rule and needs a second click, so it is not recommended.
+
+## Comments
+
+Verified with `pnpm test:studio` (31 files, 190 tests), `pnpm lint:studio`, and
+`pnpm --filter @ep133/studio typecheck`. The browser studio transport's WAV
+download test passes unchanged with `146_VOX_LFREAQ_vocal.wav`, and the new
+`sample-filename.test.ts` pins the other cases. `grep -n "downloadAsset"` in
+`SamplesBackupAliasesPanel.tsx` and `grep -n "downloadBlob"` in
+`sample-library-audio.ts` print nothing; the transport diff is one import and the
+end of `fetchSampleWav`.
+
+Naming change for review: the single WAV's picker suggestion now comes from the
+listing name, not the device read, because the picker opens before the read.
+Both go through `sampleWavFilename`, so they match once the listing's names have
+loaded. A slot whose name has not loaded yet suggests its file name: slot 146
+with `146.pcm` gives `146_146_pcm.wav`. The zip entries and the no-picker
+fallback still save the device name. There is no pull request in this workflow,
+so this statement is also in the code commit's message body.
+
+The open question took the ticket's default, `sampleWavFilename(slot, listing
+name)`; the alternative rule for unloaded names was not added.
