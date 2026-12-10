@@ -9,7 +9,7 @@
 D5 and the single-instance item of Phase 1. A second copy of the app must never open its own MIDI connections next to the first one.
 
 How the plugin behaves on macOS (from its `src/platform_impl/macos.rs`, 2.5.x):
-- The socket is `/tmp/<identifier with '.' and '-' replaced by '_'>_si.sock`. For `io.github.diegorv.ep133-studio` (set by 11) that is `/tmp/io_github_diegorv_ep133_studio_si.sock`.
+- The socket is `/tmp/<identifier with '.' and '-' replaced by '_'>_si.sock`. For `com.diegorv.koko.ep133-studio` (set by 11) that is `/tmp/com_diegorv_koko_ep133_studio_si.sock`.
 - In a second copy, the plugin connects to that socket, sends its cwd and argv, and calls `std::process::exit(0)`. This happens while the plugin is initialized in `Builder::build`, before the `.setup` closure runs, so the second copy never creates a window or a MIDI client.
 - A socket left behind by a crash or `kill -9` gives "connection refused". The plugin then deletes it and becomes the first instance.
 - In the first instance, the callback runs on the async runtime whenever a second copy connects. That can happen before `.setup` has built the window.
@@ -48,7 +48,7 @@ In the checks, `APP` is `apps/desktop/src-tauri/target/release/bundle/macos/EP-1
 - [ ] `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, and `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`
 - [ ] The `apps/desktop/src-tauri/Cargo.lock` diff only adds packages, including `tauri-plugin-single-instance` 2.5.x, and changes no existing package's version. `git diff --exit-code -- Cargo.lock` passes at the repo root
 - [ ] In `main()`, the `.plugin(tauri_plugin_single_instance::init(...))` call comes directly after `tauri::Builder::default()` with the order comment above it. No other `.plugin` call comes before it. The callback has no `expect` or `unwrap`, and the window label is the `MAIN_WINDOW` constant in both places
-- [ ] With `open "$APP"` running, `pgrep -x ep133-desktop` prints one PID, and `/tmp/io_github_diegorv_ep133_studio_si.sock` exists as a socket (`test -S`)
+- [ ] With `open "$APP"` running, `pgrep -x ep133-desktop` prints one PID, and `/tmp/com_diegorv_koko_ep133_studio_si.sock` exists as a socket (`test -S`)
 - [ ] With the app still running, `open -n "$APP"` followed 5 seconds later by `pgrep -x ep133-desktop` prints the same single PID. (`open` returns 0 even when the launched copy fails, so the PID count is the evidence.)
 - [ ] With the app still running, `"$APP/Contents/MacOS/ep133-desktop"; echo $?` returns within 5 seconds and prints `0`, and `pgrep` still prints the same single PID
 - [ ] With the app still running, `cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml` (a dev build) exits with status 0 without opening a window, and `pgrep` still prints the same single PID

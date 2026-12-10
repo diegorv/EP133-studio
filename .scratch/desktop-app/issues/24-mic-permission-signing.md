@@ -23,7 +23,7 @@ Changes:
 5. In `apps/desktop/README.md`, add a "Signing and permissions" section under the structure 11 wrote:
    - The release `.app` is signed ad-hoc (`signingIdentity` `-`), with the hardened runtime and the audio-input entitlement, and why: the hardened runtime is Tauri's default and is what notarization would need later (D9). Or, if the author chose otherwise, the hardened runtime is off, and why.
    - macOS may ask for microphone permission again after each rebuild. An ad-hoc signature has no team identity, so the grant is tied to the code hash, which changes with every build. PLAN.md D9 accepts this.
-   - To see the prompt again: `tccutil reset Microphone io.github.diegorv.ep133-studio`.
+   - To see the prompt again: `tccutil reset Microphone com.diegorv.koko.ep133-studio`.
    - The devtools decision. With the default, the release `.app` keeps the web inspector (right-click, then Inspect Element). The feature uses private macOS API, which matters only for the App Store, and that is not planned. Turn it off before handing the app to testers.
 6. In `apps/desktop/PLAN.md` D9, replace the line from 04 that leaves the hardened-runtime choice to the Phase 1 signing work with the choice made here, and link the README section. Change nothing else in the plan.
 
@@ -46,7 +46,7 @@ Out of scope:
 
 Commands run after `pnpm tauri build` from `apps/desktop`. Here `APP` is `apps/desktop/src-tauri/target/release/bundle/macos/EP-133 Studio.app`.
 
-- [ ] `plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"` prints the usage string from item 1. `plutil -p` on the same file still shows CFBundleIdentifier "io.github.diegorv.ep133-studio" and CFBundleName "EP-133 Studio"
+- [ ] `plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"` prints the usage string from item 1. `plutil -p` on the same file still shows CFBundleIdentifier "com.diegorv.koko.ep133-studio" and CFBundleName "EP-133 Studio"
 - [ ] `codesign -dv --verbose=2 "$APP"` prints `Signature=adhoc`. With the default choice, its `CodeDirectory` line shows `flags=0x10002(adhoc,runtime)`, and `codesign -d --entitlements - "$APP"` lists `com.apple.security.device.audio-input` with `true`. If the hardened runtime is off, the flags have no `runtime`. In every case, if the flags show `runtime`, the entitlement must be listed. Paste both outputs into the PR
 - [ ] `codesign --verify --deep --strict --verbose=2 "$APP"` passes
 - [ ] With nothing listening on 127.0.0.1:5175, `open "$APP"` starts the signed app, and it is still running 10 seconds later. A screenshot or a look at the window shows the Studio's connect screen. If the agent cannot see the screen, it says so in the PR

@@ -18,7 +18,7 @@ What the log holds (34 and 22):
 
 Build. `pnpm tauri dev` from `apps/desktop` is fine: it prints the log lines on its terminal as they happen. The release `.app` from 40's session also works, if it was built from a commit with 34; then watch `tail -f "$F"`. Use the same build for the whole run.
 
-Paths: `F="$HOME/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log"` (25; dev and release write the same file).
+Paths: `F="$HOME/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log"` (25; dev and release write the same file).
 
 Before the run:
 1. One client only: close any Chrome tab with the Studio and the EP Sample Tool.

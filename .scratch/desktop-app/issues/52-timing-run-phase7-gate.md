@@ -12,7 +12,7 @@ This ticket fixes what the checklist leaves to it: the build, how QoS is switche
 
 Paths used below:
 - `APP` is `/Applications/EP-133 Studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (names from 11).
-- `LOG` is `~/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log` (25).
+- `LOG` is `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log` (25).
 - `SKIP` is the environment variable 58 reads to skip the QoS call. It is written `EP133_SKIP_QOS` below. Use 58's name if it differs.
 
 What the log gives (33). Every 5 s while notes are sent, a `timing` line `lateness window …` and a line `lateness session …`, each with four series: `wake`, `send`, `late_on_arrival` and `ipc`. Each series prints `n=`, `mean=`, `p50=`, `p99=` and `max=` in ms. The session figures cover the whole process, so every leg below is a fresh launch.

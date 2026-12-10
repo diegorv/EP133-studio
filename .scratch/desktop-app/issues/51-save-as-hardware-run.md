@@ -14,7 +14,7 @@ Before the run:
    - (b) in the "Save backup…" click, after the capture (stage `captured`);
    - (c) nowhere: the backup keeps `<a download>`. Record the backup parts of HC-26 and HC-28 as `n/a`.
 2. Chrome. On a clean checkout, first run `pnpm install` and `pnpm --filter @ep133/studio build:wasm`. Then run `pnpm --filter @ep133/studio dev` and open http://127.0.0.1:5175 in Chrome. Dev mode writes the Studio's page and Worker lines to `apps/studio/logs/ep133-debug.log`, which is the evidence for the cancel checks.
-3. Desktop. Use the release `.app` built as the desktop README says (HC-06), from the same commit. Its log is in `~/Library/Logs/io.github.diegorv.ep133-studio/`. The Studio's page and Worker lines reach that file only through 44's sink and 17's Worker flag. Without them, a release build logs no job lines.
+3. Desktop. Use the release `.app` built as the desktop README says (HC-06), from the same commit. Its log is in `~/Library/Logs/com.diegorv.koko.ep133-studio/`. The Studio's page and Worker lines reach that file only through 44's sink and 17's Worker flag. Without them, a release build logs no job lines.
 4. One client at a time. Close the Chrome tab before you open the desktop app, and quit the desktop app before the Chrome half. Keep the EP Sample Tool and other MIDI apps closed.
 5. Make an empty folder for the saved files, for example `~/ep133-save-as`, and save everything there.
 

@@ -12,7 +12,7 @@ This is the device run of the finished Phase 2 bridge: the TS polyfill (36), the
 
 Paths used below (the same as 52):
 - `APP` is `/Applications/EP-133 Studio.app`. The binary is `$APP/Contents/MacOS/ep133-desktop` (11).
-- `LOG` is `~/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log` (25). Its timestamps are UTC.
+- `LOG` is `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log` (25). Its timestamps are UTC.
 - A capture is `tail -n 0 -F "$LOG" > /tmp/54-<name>.log` in a spare Terminal tab, stopped with Ctrl-C.
 
 What the log gives:

@@ -22,7 +22,7 @@ D4 and Phase 5a:
 5. There is a second blanket permission message. The connect path in `apps/studio/src/api/browser-studio-transport.ts` turns any `requestMIDIAccess({ sysex: true })` failure into "Allow MIDI permission in your browser to connect hardware." D4's reasons and 5a name only `browser-transport.ts`. Name both.
 
 D5:
-6. The single-instance socket is `/tmp/<identifier with '.' and '-' replaced by '_'>_si.sock`. For the planned identifier that is `/tmp/io_github_diegorv_ep133_studio_si.sock`. Source: the `single-instance` `macos.rs` link D5 already has.
+6. The single-instance socket is `/tmp/<identifier with '.' and '-' replaced by '_'>_si.sock`. For the planned identifier that is `/tmp/com_diegorv_koko_ep133_studio_si.sock`. Source: the `single-instance` `macos.rs` link D5 already has.
 7. LaunchServices already deduplicates a relaunch from Finder or the Dock. So the single-instance check must use `open -n` or run the binary directly. Change Phase 1's acceptance "A second launch focuses the first window" to name `open -n`.
 8. The "ignored frame" trace fires whenever the Worker's `receive` is unset (`scope.onmessage` in `worker.ts`). That covers gaps between exchanges inside a running job, not only "no job waiting". During an open exchange, two kinds of frame are dropped without any trace:
    - frames that do not match the pending request (`match_response` in `crates/koii-device/src/protocol.rs` returns `Ok(None)`, and `FileProtocol::receive` in `crates/koii-wasm/src/device.rs` passes it on);

@@ -11,7 +11,7 @@ A person with the EP-133 and a Mac runs the "43 TS polyfill smoke" row of the Ru
 What it proves. It is the first device run of 36's TypeScript polyfill (the `createWebMidi` factory from 15, built into `apps/desktop/dist/polyfill.js` and embedded in place of the deleted `src-tauri/polyfill.js`). HC-05's pattern playback sends timestamped notes through `midi_send` into the Rust scheduler, so it is also the device check of 21's move of the scheduler into `bridge-core` (21 hands that check to this ticket). Run it as soon as its blockers are on main, ideally before 46 lands. 46 changes the wire timestamps, and a failure on a build without 46 points at 36 or 21 only.
 
 Paths used below:
-- `LOGS` is `~/Library/Logs/io.github.diegorv.ep133-studio/`. The active file is `EP-133 Studio.log`, rotated files sit next to it (25), so grep `"$LOGS"*.log`.
+- `LOGS` is `~/Library/Logs/com.diegorv.koko.ep133-studio/`. The active file is `EP-133 Studio.log`, rotated files sit next to it (25), so grep `"$LOGS"*.log`.
 - `APP` is `/Applications/EP-133 Studio.app` (11).
 - `STUDIO_LOG` is `apps/studio/logs/ep133-debug.log`, where the Studio's debug log goes in dev through the Vite route.
 

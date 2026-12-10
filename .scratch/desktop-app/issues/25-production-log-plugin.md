@@ -15,7 +15,7 @@ Phase 1's minimum logging, and Phase 2's "appender for the log file". It is buil
      - `.level(log::LevelFilter::Info)`, so dependency crates' debug and trace output stays out of the file;
      - `.max_file_size(LOG_MAX_BYTES)`, with `const LOG_MAX_BYTES: u128 = 5_000_000;`;
      - `.rotation_strategy(RotationStrategy::KeepSome(5))`. The default, `KeepOne`, deletes the file when it reaches the cap, which would drop hardware-run evidence (40, 41, 52) in the middle of a run. KeepSome renames it to `EP-133 Studio_<date>.log` and keeps the newest five, so the folder stays under about 30 MB.
-   - LogDir resolves to `~/Library/Logs/<identifier>/` (Tauri 2.13 `app_log_dir`), so after 11 it is `~/Library/Logs/io.github.diegorv.ep133-studio/`. The file name defaults to the package name, which Tauri takes from `productName`: `EP-133 Studio.log`. Dev and release share the identifier, so they write the same file.
+   - LogDir resolves to `~/Library/Logs/<identifier>/` (Tauri 2.13 `app_log_dir`), so after 11 it is `~/Library/Logs/com.diegorv.koko.ep133-studio/`. The file name defaults to the package name, which Tauri takes from `productName`: `EP-133 Studio.log`. Dev and release share the identifier, so they write the same file.
    - Order: single-instance (23) is the first plugin, and this one comes right after it. If 23 has not landed, this is the only plugin; 23 puts single-instance in front when it lands.
    - The logger is installed when the plugin's setup runs inside `Builder::run`. `log` calls made earlier in `main()` go nowhere. The app's `.setup()` closure runs later, so it can log.
 2. **Rust lines.** Every Rust line uses the `log` macros, never `println!` or `eprintln!`. In the `.setup()` closure, before the window is built, log one info line with the product name, the version and the log folder from `app.path().app_log_dir()`. It proves the Rust path works and tells the reader where the file is.
@@ -27,8 +27,8 @@ Phase 1's minimum logging, and Phase 2's "appender for the log file". It is buil
 5. **Scheduler thread.** `run_scheduler` (the `midi-scheduler` thread) calls no `log` macro. The plugin writes on the calling thread, and the scheduler holds the outputs mutex while it loops, so a log call there is file I/O under the lock. Put a short comment on `run_scheduler` saying so. Its counters leave through `midi_stats`; 33 logs a summary from another thread.
 6. **Docs.**
    - `apps/desktop/README.md`, a "Logs" section under the structure 11 wrote:
-     - the file `~/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log`, shared by dev and release builds;
-     - `tail -f "$HOME/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log"`;
+     - the file `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log`, shared by dev and release builds;
+     - `tail -f "$HOME/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log"`;
      - rotation: 5 MB per file, five old files kept as `EP-133 Studio_<date>.log`;
      - `tauri dev` also prints the lines on the terminal;
      - in dev, the Studio's own debug log and the polyfill's `log()` lines still go to `apps/studio/logs/ep133-debug.log` through the Vite route, until 32 and 44 move them.
@@ -56,8 +56,8 @@ Out of scope:
 - [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` passes, including the `log_lines` test, which fails without the command
 - [ ] `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -i tauri --depth 0` prints `tauri v2.13.x`, and `git diff --exit-code -- Cargo.lock` passes at the repo root
 - [ ] `capabilities/default.json` is unchanged. If 23 has landed, single-instance is the first `.plugin(...)` and the log plugin the second
-- [ ] After `pnpm tauri build`, open the .app from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running, wait for the connect screen and quit. `~/Library/Logs/io.github.diegorv.ep133-studio/EP-133 Studio.log` then has a new startup line with the log folder, and a `page` line with the webview probe text (`isSecureContext=`, `locks=`)
+- [ ] After `pnpm tauri build`, open the .app from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running, wait for the connect screen and quit. `~/Library/Logs/com.diegorv.koko.ep133-studio/EP-133 Studio.log` then has a new startup line with the log folder, and a `page` line with the webview probe text (`isSecureContext=`, `locks=`)
 - [ ] `pnpm tauri dev` from `apps/desktop` prints the startup line on the terminal, and appends the startup and `page` lines to the same file
-- [ ] Rotation: set `LOG_MAX_BYTES` to `500` locally, run `pnpm tauri dev` twice, and `ls ~/Library/Logs/io.github.diegorv.ep133-studio/` shows the active file and at least one `EP-133 Studio_<date>.log`. Restore the constant; the committed value is `5_000_000`
+- [ ] Rotation: set `LOG_MAX_BYTES` to `500` locally, run `pnpm tauri dev` twice, and `ls ~/Library/Logs/com.diegorv.koko.ep133-studio/` shows the active file and at least one `EP-133 Studio_<date>.log`. Restore the constant; the committed value is `5_000_000`
 - [ ] `run_scheduler` contains no `log` macro call and carries the comment on why. `grep -nE 'println!|eprintln!' apps/desktop/src-tauri/src/*.rs` prints nothing
 - [ ] The README "Logs" section and the PLAN.md Phase 1 and Phase 2 logging bullets name the plugin, the file path, the rotation and `log_lines`

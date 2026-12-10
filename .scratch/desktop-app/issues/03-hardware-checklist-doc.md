@@ -28,7 +28,7 @@ Build and launch (D5, D9, Phase 1):
 
 | Id | Item | Pass rule |
 |---|---|---|
-| HC-06 | Production build: build the release `.app` as the desktop README says, copy it to `/Applications`, quit any dev server, start the app from Finder | The Studio loads (no blank window), and HC-01 passes in this build. A log file appears in `~/Library/Logs/io.github.diegorv.ep133-studio/` |
+| HC-06 | Production build: build the release `.app` as the desktop README says, copy it to `/Applications`, quit any dev server, start the app from Finder | The Studio loads (no blank window), and HC-01 passes in this build. A log file appears in `~/Library/Logs/com.diegorv.koko.ep133-studio/` |
 | HC-07 | Single instance: with HC-06's app running, run `open -n` on the bundle, then run the binary in `Contents/MacOS` directly | Both second copies exit, and the first window comes to the front. A Dock or Finder relaunch is not evidence, because LaunchServices already deduplicates it. Record only: a dev build started next to it exits with status 0 |
 
 Audio input (D9). The sound designer records from the EP-133's USB audio by default (`designer-store.ts`, `startRecording` with `input = "device"`). Tab-audio recording (`getDisplayMedia`) is out of scope (PLAN.md "Out of scope"), so it gets no item.
@@ -113,7 +113,7 @@ Every id appears in at least one row. Ticket 42 (CI red check) is not a hardware
 
 **5. Baseline and evidence.**
 - The POC baseline (2026-12-09, POC_REPORT.md), which the pass rules compare against: connect in 39 ms; 535 names in 10.55 s; read 27.5 KB/s against about 32 KB/s in Chrome; upload 32.1 KB/s; lateness 2–4 ms mean and about 5 ms max per 5 s window; IPC about 1 ms mean. Link to the report; do not copy its tables.
-- Where the log is: `~/Library/Logs/io.github.diegorv.ep133-studio/` once ticket 25 has landed. Before that, only tauri dev logs, to `apps/studio/logs/ep133-debug.log` through the Vite dev route.
+- Where the log is: `~/Library/Logs/com.diegorv.koko.ep133-studio/` once ticket 25 has landed. Before that, only tauri dev logs, to `apps/studio/logs/ep133-debug.log` through the Vite dev route.
 - What a release build logs: only bridge and polyfill lines until ticket 44 (Studio page lines) and ticket 17 (Worker lines) have landed. `apps/studio/src/api/debug-log.ts` turns the Studio log on only in development mode today. Until then, Studio-side evidence (connect time, read KB/s, ignored-frame traces) comes from what the UI shows, or from a tauri dev run.
 - The evidence column takes one of: `log` (quote the line), `UI`, `ear`, `file` (path and size), `devtools`.
 
