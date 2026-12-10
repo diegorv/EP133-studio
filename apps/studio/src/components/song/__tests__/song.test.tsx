@@ -137,4 +137,41 @@ describe("M3 song view components", () => {
       expect(createObjectURL).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("opens the save picker inside the click and writes the MIDI export", async () => {
+    const writable = {
+      write: vi.fn(async (_data: ArrayBuffer | Uint8Array | Blob) => {}),
+      close: vi.fn(async () => {}),
+      abort: vi.fn(async (_reason?: unknown) => {}),
+    };
+    const handle = { createWritable: vi.fn(async () => writable) };
+    const picker = vi.fn(async (_options: unknown) => handle);
+    vi.stubGlobal("showSaveFilePicker", picker);
+
+    render(
+      <div>
+        <SongArranger />
+        <SongExportPanel />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "set-one" }));
+    fireEvent.click(screen.getByRole("button", { name: /Download MIDI/i }));
+
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: "pattern.mid",
+      types: [{ accept: { "audio/midi": [".mid"] } }],
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/api/midi"));
+
+    await waitFor(() => {
+      expect(writable.close).toHaveBeenCalled();
+    });
+    expect(writable.write).toHaveBeenCalledTimes(1);
+    const written = writable.write.mock.calls[0]?.[0];
+    expect(written).toBeInstanceOf(ArrayBuffer);
+    if (!(written instanceof ArrayBuffer)) throw new Error("expected the fetched bytes");
+    expect(new Uint8Array(written)).toEqual(new Uint8Array([1]));
+    expect(writable.abort).not.toHaveBeenCalled();
+  });
 });

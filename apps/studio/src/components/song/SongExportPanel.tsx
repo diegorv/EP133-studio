@@ -3,7 +3,7 @@ import { DownloadIcon, PlayIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { exportScore } from "@/api/client";
 import type { SongSummary } from "@/api/types";
-import { downloadAsset } from "@/components/ui/download";
+import { SCORE_SAVE_OPTIONS, saveAsset } from "@/components/ui/download";
 import { formatSeconds, measureSection, parseArrangement } from "@/domain/arranger";
 import { useI18n } from "@/stores/i18n-store";
 import { useSongStore } from "@/stores/song-store";
@@ -62,7 +62,9 @@ export function SongExportPanel() {
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() => void downloadAsset(exportScore("midi", exportTarget))}
+                onClick={() =>
+                  void saveAsset(SCORE_SAVE_OPTIONS.midi, () => exportScore("midi", exportTarget))
+                }
               >
                 <DownloadIcon className="size-3.5" aria-hidden="true" />
                 {messages.song.downloadMidi}
@@ -71,7 +73,9 @@ export function SongExportPanel() {
                 type="button"
                 variant="default"
                 size="sm"
-                onClick={() => void downloadAsset(exportScore("musicxml", exportTarget))}
+                onClick={() =>
+                  void saveAsset(SCORE_SAVE_OPTIONS.musicxml, () => exportScore("musicxml", exportTarget))
+                }
               >
                 <DownloadIcon className="size-3.5" aria-hidden="true" />
                 {messages.song.downloadMusicXml}

@@ -22,7 +22,7 @@ import { exportScore } from "@/api/client";
 import { PatternText } from "@/components/beat/PatternText";
 import { ScoreView } from "@/components/beat/ScoreView";
 import { StepGrid } from "@/components/beat/StepGrid";
-import { downloadAsset } from "@/components/ui/download";
+import { SCORE_SAVE_OPTIONS, saveAsset } from "@/components/ui/download";
 import { type EditorTab, useEditorStore } from "@/stores/editor-store";
 import { useI18n } from "@/stores/i18n-store";
 import { useStudioStore } from "@/stores/studio-store";
@@ -142,10 +142,16 @@ export function PatternEditor() {
               <ChevronDownIcon className="size-3 text-te-muted" aria-hidden="true" />
             </MenuTrigger>
             <MenuContent align="end" className="min-w-40">
-              <MenuItem onSelect={() => void downloadAsset(exportScore("midi", text))}>
+              <MenuItem
+                onSelect={() => void saveAsset(SCORE_SAVE_OPTIONS.midi, () => exportScore("midi", text))}
+              >
                 <span>{messages.beat.midi} (.mid)</span>
               </MenuItem>
-              <MenuItem onSelect={() => void downloadAsset(exportScore("musicxml", text))}>
+              <MenuItem
+                onSelect={() =>
+                  void saveAsset(SCORE_SAVE_OPTIONS.musicxml, () => exportScore("musicxml", text))
+                }
+              >
                 <span>{messages.beat.xml} (.musicxml)</span>
               </MenuItem>
             </MenuContent>

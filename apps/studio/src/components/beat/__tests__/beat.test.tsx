@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ep133Unit } from "@/components/beat/Ep133Unit";
 import { PatternEditor } from "@/components/beat/PatternEditor";
 import { PatternList } from "@/components/beat/PatternList";
+import { studioToaster } from "@/components/ui/toast";
 import { useDeviceStore } from "@/stores/device-store";
 import { useEditorStore } from "@/stores/editor-store";
 import { useI18nStore } from "@/stores/i18n-store";
@@ -25,6 +26,9 @@ describe("M2 beat view components", () => {
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
     if (!Element.prototype.getAnimations) {
       Element.prototype.getAnimations = () => [];
+    }
+    if (!Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = () => {};
     }
 
     fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
@@ -174,6 +178,7 @@ describe("M2 beat view components", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -422,5 +427,42 @@ describe("M2 beat view components", () => {
 
     expect(container.querySelector('[data-layer="playIcon"]')).not.toHaveClass("active");
     expect(container.querySelector('[data-layer="modeTempo"]')).not.toHaveClass("active");
+  });
+
+  it("opens the picker with the MIDI name before fetching the pattern export", async () => {
+    const picker = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal("showSaveFilePicker", picker);
+    render(<PatternEditor />);
+
+    const trigger = screen.getByRole("button", { name: "Export" });
+    fireEvent.pointerDown(trigger, { button: 0 });
+    fireEvent.pointerUp(trigger);
+    // jsdom lacks showPopover, so the menu content stays hidden.
+    fireEvent.click(await screen.findByRole("menuitem", { name: /MIDI/i, hidden: true }));
+
+    expect(picker).toHaveBeenCalledWith({
+      suggestedName: "pattern.mid",
+      types: [{ accept: { "audio/midi": [".mid"] } }],
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/api/midi"));
+  });
+
+  it("never fetches or toasts when the pattern export picker is cancelled", async () => {
+    const picker = vi.fn(async () => {
+      throw new DOMException("cancelled", "AbortError");
+    });
+    vi.stubGlobal("showSaveFilePicker", picker);
+    const errorSpy = vi.spyOn(studioToaster, "error");
+    render(<PatternEditor />);
+
+    const trigger = screen.getByRole("button", { name: "Export" });
+    fireEvent.pointerDown(trigger, { button: 0 });
+    fireEvent.pointerUp(trigger);
+    // jsdom lacks showPopover, so the menu content stays hidden.
+    fireEvent.click(await screen.findByRole("menuitem", { name: /MIDI/i, hidden: true }));
+    await act(async () => {});
+
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/api/midi"));
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

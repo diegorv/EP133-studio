@@ -24,6 +24,7 @@ export const enNotifications = {
   auditionUnavailable: "Connect your EP-133 or turn on Browser Sound to audition.",
   auditionFailed: "Couldn’t audition the sound",
   exportFailed: "Export failed",
+  saveFailed: "Couldn’t save the file",
   emptyPlaybackPattern: "Add some steps to the pattern before playing it.",
   emptyPlaybackSong:
     "Add a pattern to the song timeline. Drag one in or use the + button in the pattern library.",
@@ -112,6 +113,7 @@ export const zhCNNotifications: Record<NotificationKey, string> = {
   auditionUnavailable: "请先连接 EP-133，或打开浏览器试听。",
   auditionFailed: "无法试听这个音色",
   exportFailed: "导出失败",
+  saveFailed: "文件保存失败",
   emptyPlaybackPattern: "这个片段还没有步进，请先编几拍再播放。",
   emptyPlaybackSong: "请先把片段拖到编曲时间线上，也可以在节奏库点「+」添加。",
   namePattern: "请先给片段取个名字。",
