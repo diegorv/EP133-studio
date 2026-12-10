@@ -1,7 +1,8 @@
 import { GROUPS, type GroupId, noteName } from "@ep133/core/device";
-import { downloadBlob } from "@/components/ui/download";
+import { saveAsset } from "@/components/ui/download";
 import { BrowserTransport, type BrowserTransportOptions, midiAccessError } from "./browser-transport";
 import { debugLog, isDebugLogEnabled, summarize } from "./debug-log";
+import { backupRoot } from "./ep133/backup-filename";
 import type { DevicePad, JobResult, Sound } from "./ep133/messages";
 import { sampleWavFilename } from "./sample-filename";
 import {
@@ -454,7 +455,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
   const cachedPads = new Map<string, DevicePad>();
   let activeProject: number | null = null;
   let backupStatus: BackupStatus = { running: false };
-  let backupCancelled = false;
+  let backupController: AbortController | null = null;
   let kitStatus: KitStatus = { running: false };
 
   const storedDesigns: StoredDesigns = readJson<StoredDesigns>(storage, DESIGNS_STORAGE_KEY) ?? {
@@ -490,7 +491,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     cachedPads.clear();
     activeProject = null;
     backupStatus = { running: false };
-    backupCancelled = false;
+    backupController = null;
     kitStatus = { running: false };
     hardwareQueue = Promise.resolve();
   }
@@ -1190,6 +1191,124 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     >;
   }
 
+  function startBackupCommand(): string {
+    const hw = activeHardware();
+    if (!hw) {
+      throw new CommandError("Connect an EP-133 over USB before running a device backup.");
+    }
+    if (backupStatus.running) {
+      return "backup already running";
+    }
+
+    const controller = new AbortController();
+    backupController = controller;
+    const suggestedName = `${backupRoot(new Date().toISOString())}.zip`;
+    backupStatus = { running: true, stage: "reading" };
+    emit({ type: "backup", time: nowSeconds(), stage: "reading" });
+
+    const captured: { result: Extract<JobResult, { kind: "capture-backup" }> | null } = { result: null };
+    let captureError: string | null = null;
+
+    void (async () => {
+      const result = await saveAsset(
+        {
+          suggestedName,
+          types: [{ accept: { "application/zip": [".zip"] } }],
+          signal: controller.signal,
+        },
+        async () => {
+          try {
+            const cap = await enqueueHardware(hw, () =>
+              hw.captureBackup([], (message) => {
+                if (controller.signal.aborted) return;
+                backupStatus = { running: true, stage: "reading", message };
+                emit({ type: "backup", time: nowSeconds(), stage: "reading", message });
+              }),
+            );
+            captured.result = cap;
+            const buffer = cap.archive.buffer;
+            return {
+              bytes:
+                cap.archive.byteOffset === 0 && cap.archive.byteLength === buffer.byteLength
+                  ? buffer
+                  : cap.archive.slice().buffer,
+              filename: cap.filename,
+              mime: "application/zip",
+            };
+          } catch (error) {
+            captureError = error instanceof Error ? error.message : String(error);
+            controller.abort();
+            throw error;
+          }
+        },
+      );
+
+      if (captureError !== null) {
+        backupStatus = { running: false, stage: "failed", error: captureError };
+        emit({ type: "backup", time: nowSeconds(), stage: "failed", error: captureError });
+        return;
+      }
+      if (result === "cancelled") {
+        // cancel_backup already emitted cancelled; a picker cancel emits it here.
+        if (controller.signal.aborted) return;
+        backupStatus = { running: false, stage: "cancelled" };
+        emit({ type: "backup", time: nowSeconds(), stage: "cancelled" });
+        return;
+      }
+      if (result === "failed") {
+        backupStatus = { running: false, stage: "not-saved" };
+        emit({ type: "backup", time: nowSeconds(), stage: "not-saved" });
+        return;
+      }
+      if (!captured.result) return;
+      const cap = captured.result;
+
+      let protectError: string | null = null;
+      try {
+        await enqueueHardware(hw, () => hw.protectSavedBackup(cap.token, () => {}));
+      } catch (error) {
+        protectError = error instanceof Error ? error.message : String(error);
+      }
+      if (controller.signal.aborted) return;
+
+      if (protectError !== null) {
+        backupStatus = {
+          running: false,
+          stage: "unverified",
+          error: protectError,
+          downloaded: cap.sounds,
+          copied: cap.reused,
+        };
+        emit({
+          type: "backup",
+          time: nowSeconds(),
+          stage: "unverified",
+          error: protectError,
+          downloaded: cap.sounds,
+          copied: cap.reused,
+        });
+        return;
+      }
+      backupStatus = {
+        running: false,
+        stage: "done",
+        complete: true,
+        downloaded: cap.sounds,
+        copied: cap.reused,
+      };
+      emit({
+        type: "backup",
+        time: nowSeconds(),
+        stage: "done",
+        complete: true,
+        downloaded: cap.sounds,
+        copied: cap.reused,
+      });
+    })();
+
+    return "backup started";
+  }
+
   async function runCommand<K extends CommandName>(
     name: K,
     body: CommandMap[K]["req"] = {} as CommandMap[K]["req"],
@@ -1219,6 +1338,12 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
     ]);
 
     try {
+      if (name === "backup") {
+        const result = startBackupCommand();
+        recordActivity("backup", {}, result, null);
+        return result as CommandMap[K]["res"];
+      }
+
       const { mod, studio } = await ensureWasm();
       let result: unknown;
 
@@ -1686,59 +1811,6 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
           });
           break;
         }
-        case "backup": {
-          const hw = activeHardware();
-          if (!hw) {
-            throw new CommandError("Connect an EP-133 over USB before running a device backup.");
-          }
-          if (backupStatus.running) {
-            result = "backup already running";
-            break;
-          }
-          backupCancelled = false;
-          backupStatus = { running: true, stage: "reading" };
-          emit({ type: "backup", time: nowSeconds(), stage: "reading" });
-          void (async () => {
-            try {
-              const captured = await enqueueHardware(hw, async () => {
-                const cap = await hw.captureBackup([], (message) => {
-                  if (backupCancelled) return;
-                  backupStatus = { running: true, stage: "reading", message };
-                  emit({ type: "backup", time: nowSeconds(), stage: "reading", message });
-                });
-                if (backupCancelled) return cap;
-                if (typeof document !== "undefined") {
-                  downloadBlob(new Blob([cap.archive], { type: "application/zip" }), cap.filename);
-                }
-                await hw.protectSavedBackup(cap.token, () => {});
-                return cap;
-              });
-              if (backupCancelled) return;
-              backupStatus = {
-                running: false,
-                stage: "done",
-                complete: true,
-                downloaded: captured.sounds,
-                copied: captured.reused,
-              };
-              emit({
-                type: "backup",
-                time: nowSeconds(),
-                stage: "done",
-                complete: true,
-                downloaded: captured.sounds,
-                copied: captured.reused,
-              });
-            } catch (err) {
-              if (backupCancelled) return;
-              const message = err instanceof Error ? err.message : String(err);
-              backupStatus = { running: false, stage: "failed", error: message };
-              emit({ type: "backup", time: nowSeconds(), stage: "failed", error: message });
-            }
-          })();
-          result = "backup started";
-          break;
-        }
         case "backup_status":
           result = backupStatus;
           break;
@@ -1747,7 +1819,7 @@ export function createBrowserStudioTransport(options: BrowserStudioOptions = {})
             result = "no backup running";
             break;
           }
-          backupCancelled = true;
+          backupController?.abort();
           backupStatus = { running: false, stage: "cancelled" };
           emit({ type: "backup", time: nowSeconds(), stage: "cancelled" });
           result = "backup cancelled";

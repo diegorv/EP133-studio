@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { toCrc, verifyBackupFiles } from "./backup";
+import { backupRoot } from "./backup-filename";
 import { backup_pcm_to_wav, checksum } from "./generated/koii_wasm.js";
 import type { BackupFile, DeviceNode, Sound } from "./messages";
 
@@ -122,7 +123,7 @@ export async function captureBackup(
   }
 
   const created = new Date().toISOString();
-  const root = `EP-133-backup-${created.replace(/[:.]/g, "-")}`;
+  const root = backupRoot(created);
   const archive: Record<string, Uint8Array> = {};
   const soundEntries = [];
   const projectEntries = [];
