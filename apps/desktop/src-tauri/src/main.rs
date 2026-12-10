@@ -1,6 +1,8 @@
 // EP-133 Studio in a Tauri window. WKWebView has no Web MIDI, so polyfill.js implements the subset
 // the Studio uses on top of these midir commands.
 
+mod midi_notifications;
+
 use bridge_core::{summary_line, OutMessage, Scheduler, Sink, StatsSnapshot};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::Serialize;
@@ -27,13 +29,24 @@ fn count_client(purpose: &str) {
     log::info!("CoreMIDI client created: {purpose} (total {total})");
 }
 
+/// midir#78: a client without notifications created first in the process can lose notifications, so
+/// these two factories check that the notification client started before they create a midir client.
+fn check_notification_client_first() {
+    if !midi_notifications::started() {
+        log::error!("midir client created before the CoreMIDI notification client (midir#78)");
+        debug_assert!(false, "midir client created before the CoreMIDI notification client");
+    }
+}
+
 fn new_input(purpose: &str) -> Result<MidiInput, midir::InitError> {
+    check_notification_client_first();
     let input = MidiInput::new(CLIENT)?;
     count_client(purpose);
     Ok(input)
 }
 
 fn new_output(purpose: &str) -> Result<MidiOutput, midir::InitError> {
+    check_notification_client_first();
     let output = MidiOutput::new(CLIENT)?;
     count_client(purpose);
     Ok(output)
@@ -303,6 +316,9 @@ fn main() {
                 app.package_info().name,
                 app.package_info().version
             );
+            // midir#78 and the main run loop: the notification client must exist before any midir
+            // client, and the run loop is already running here.
+            midi_notifications::start(app);
             let stats = app.state::<Bridge>().outputs.clone();
             std::thread::Builder::new()
                 .name("midi-stats".into())

@@ -1,6 +1,6 @@
 # 34: R3 step: a CoreMIDI notification client that only logs
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 4 · **Plan refs:** Phase 4, R3, D6
 
@@ -64,8 +64,62 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml midi_notifications` runs the line-format test and passes. The test creates no CoreMIDI client and calls no CoreMIDI function
-- [ ] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. `grep -c 'name = "coremidi"' apps/desktop/src-tauri/Cargo.lock` prints `1`, and `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -i coremidi` shows 0.9.2 used by both midir and the app crate. The `Cargo.lock` diff only adds `coremidi` to the root package's dependencies
-- [ ] `describe` matches all seven `Notification` variants with no `_` arm
-- [ ] Both counting helpers from 22 log an error and `debug_assert!` when `midi_notifications::started()` is false
-- [ ] `pnpm tauri dev` from `apps/desktop`, left on the connect screen: in `$HOME/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, this run's `coremidi notification client created` line comes before its first "enumerator" client-creation line from 22, and there is no assertion panic. Lines from the `coremidi-notify` thread need a MIDI change, which 41 makes
+- [x] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml midi_notifications` runs the line-format test and passes. The test creates no CoreMIDI client and calls no CoreMIDI function
+- [x] `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. `grep -c 'name = "coremidi"' apps/desktop/src-tauri/Cargo.lock` prints `1`, and `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -i coremidi` shows 0.9.2 used by both midir and the app crate. The `Cargo.lock` diff only adds `coremidi` to the root package's dependencies
+- [x] `describe` matches all seven `Notification` variants with no `_` arm
+- [x] Both counting helpers from 22 log an error and `debug_assert!` when `midi_notifications::started()` is false
+- [x] `pnpm tauri dev` from `apps/desktop`, left on the connect screen: in `$HOME/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, this run's `coremidi notification client created` line comes before its first "enumerator" client-creation line from 22, and there is no assertion panic. Lines from the `coremidi-notify` thread need a MIDI change, which 41 makes
+
+## Comments
+
+Implementation: `apps/desktop/src-tauri/src/midi_notifications.rs`, plus `check_notification_client_first()` in both `new_input`/`new_output` and the `start(app)` call in `.setup()` before `WebviewWindowBuilder`.
+
+### API check against coremidi 0.9.2 source
+
+Checked `~/.cargo/registry/src/*/coremidi-0.9.2/src/{client,notifications,any_object,object}.rs` and the `Sources`/`Destinations` iterators. Everything the ticket states matches: `new_with_notifications`, `NotifyCallback::by_ownership`, the seven `Notification` variants, the nine `AnyObject` variants (each `as_ref()` yields an `Object` for `unique_id`/`display_name`), and `Drop for Client` commented out at `client.rs:340`. One nuance, no behaviour change: the signature is `new_with_notifications<F: Into<NotifyCallback>>`, so passing a `NotifyCallback` uses the identity `From` impl rather than the parameter being typed as `NotifyCallback`.
+
+### Verification
+
+Test-first: the first run of `cargo test ... midi_notifications` failed to compile with `E0432` (no `event_line`, `ports_line`, `Event`, `ObjectDesc`), then the implementation made the five tests pass. The tests build `Event`/`ObjectDesc` values directly and call neither `describe`, `current_ports`, `Sources` nor `Client`.
+
+Mutation check: changing `event_line`'s first-notification branch from `dt=-` to `dt=none` made `a_first_setup_change_prints_no_gap` fail (`left: "... dt=none setup-changed"`), then it was restored.
+
+Ordering check can fire: a temporary `#[should_panic(expected = "midir client created before")]` test calling `check_notification_client_first()` with `STARTED` still false passed; it created no CoreMIDI client and was removed afterwards.
+
+Commands, all pass:
+
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml midi_notifications` — 5 passed, 3 filtered.
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` — 8 passed.
+- `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml` — clean, no warnings.
+- `grep -c 'name = "coremidi"' apps/desktop/src-tauri/Cargo.lock` — `1`.
+- `cargo tree ... -i coremidi` — `coremidi v0.9.2` under both `ep133-desktop` and `midir v0.11.2`; the lock diff adds only `"coremidi"` to the root package's dependency list.
+- `pnpm install --frozen-lockfile`, then `pnpm --filter @ep133/studio build:wasm`, then `pnpm tauri dev` from `apps/desktop`; no EP-133 interaction, no Connect, no permission prompt. Everything started for the run was stopped by PID afterwards; port 5175 is free and `pgrep -fl ep133-desktop` is empty.
+
+This run's log lines (the run began at 21:22:10):
+
+```text
+[2026-12-10][21:22:10][ep133_desktop][INFO] koko.133studio 0.0.0 starting, log folder /Users/diegorv/Library/Logs/com.diegorv.koko.133studio
+[2026-12-10][21:22:10][ep133_desktop::midi_notifications][INFO] coremidi notification client created
+[2026-12-10][21:22:11][page][INFO] webview probe: isSecureContext=true locks=true Worker=function WebAssembly=object nativeWebMidi=false ua=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)
+[2026-12-10][21:22:11][ep133_desktop][INFO] CoreMIDI client created: enumerator (total 1)
+[2026-12-10][21:22:11][ep133_desktop][INFO] CoreMIDI client created: enumerator (total 2)
+[2026-12-10][21:22:11][ep133_desktop][INFO] CoreMIDI port enumerator created
+```
+
+No `panic`, `error`, or `midir client created before` line appears in this run's log. No `coremidi-notify` event lines appear, as expected without a MIDI change (41).
+
+### Paths with no automated test
+
+| path | what happens | exercised? |
+| --- | --- | --- |
+| client creation fails | `log::error!` with the `OSStatus`, `STARTED` still set, the failed client drops its callback so the receiver closes and the logger thread ends; the app keeps polling | reasoned from `client.rs:84-104`, not exercised |
+| channel receiver dropped / callback send fails | the send error is ignored; the callback never blocks on the logger | reasoned |
+| a notification arrives while the logger thread is busy | the unbounded `mpsc` queues it; nothing is dropped, only delayed | reasoned |
+| `Sources`/`Destinations` empty | prints `inputs=[] outputs=[]`; `ports_line` handles an empty output list in the unit test, an empty input list is the same code path | formatting tested; a live empty system not exercised |
+| object has no readable id/name | `unique_id()`/`display_name()` return `None`, so `id=? name=?`; covered at line level by the `object-removed` test, not by calling `describe` | formatting tested; the CoreMIDI read is reasoned |
+
+### Interleavings
+
+- Callback thread vs `coremidi-notify` thread: the callback (run-loop thread chosen by CoreMIDI) only calls `Instant::now()` and sends on the channel. `describe` and `current_ports` run on `coremidi-notify`, which holds no lock shared with the scheduler or commands.
+- `start()` vs the first `midi_ports`: `start()` runs in `.setup()` before the window exists, so the page cannot call `midi_ports` first; the log confirms creation at 21:22:10 and the enumerator at 21:22:11.
+- `STARTED` set after a failed creation: the midir helpers then do not fire, so a missing notification client falls back to the poll instead of asserting. The flag proves `start()` ran, not that creation succeeded, as specified.
