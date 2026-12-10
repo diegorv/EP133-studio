@@ -648,3 +648,86 @@ describe("implicit open that waits for a native close", () => {
     expect(yA.connection).toBe("closed");
   });
 });
+
+describe("a port that disappears while its native open is in flight", () => {
+  it("settles an output as pending, then closes and releases it when the port returns", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const output = access.outputs.get("out1")!;
+    h.fakeInvoke.hold("midi_open_output");
+
+    const opening = output.open();
+    h.portSource.apply(empty);
+    expect(output.state).toBe("disconnected");
+    expect(output.connection).toBe("closed");
+
+    const events: string[] = [];
+    output.addEventListener("statechange", () => events.push("port"));
+    access.addEventListener("statechange", () => events.push("access"));
+    h.fakeInvoke.resolveNext();
+    await expect(opening).resolves.toBe(output);
+
+    expect(output.state).toBe("disconnected");
+    expect(output.connection).toBe("pending");
+    expect(events).toEqual([]);
+    expect(h.fakeInvoke.callsFor("midi_close_output")).toHaveLength(0);
+    expectThrow(() => output.send([1]), "InvalidStateError", "MIDI port is disconnected");
+
+    const seen: Array<{ state: string; connection: string; closes: number }> = [];
+    output.addEventListener("statechange", () => {
+      seen.push({
+        state: output.state,
+        connection: output.connection,
+        closes: callsForId(h, "midi_close_output", "out1").length,
+      });
+    });
+    h.portSource.apply(twoPorts);
+    expect(seen).toEqual([{ state: "connected", connection: "closed", closes: 1 }]);
+
+    h.fakeInvoke.release();
+    output.send([0x01]);
+    await flushMicrotasks(12);
+    expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(2);
+    expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
+      { id: "out1", bytes: [0x01], atMs: null },
+    ]);
+    expect(output.connection).toBe("open");
+  });
+
+  it("settles an input as pending, silent and released when the port returns", async () => {
+    const h = harness({ initial: twoPorts });
+    const { requestMIDIAccess } = createWebMidi(h.deps);
+    const access = await requestMIDIAccess();
+    const input = access.inputs.get("in1")!;
+    const received: unknown[] = [];
+    input.addEventListener("midimessage", (event) => received.push(event));
+    h.fakeInvoke.hold("midi_open_input");
+
+    const opening = input.open();
+    h.portSource.apply(empty);
+    h.fakeInvoke.resolveNext();
+    await expect(opening).resolves.toBe(input);
+
+    expect(input.state).toBe("disconnected");
+    expect(input.connection).toBe("pending");
+    h.channels.channels[0]!.onmessage([0x90, 1, 2]);
+    expect(received).toEqual([]);
+
+    const seen: Array<{ state: string; connection: string; closes: number }> = [];
+    input.addEventListener("statechange", () => {
+      seen.push({
+        state: input.state,
+        connection: input.connection,
+        closes: callsForId(h, "midi_close_input", "in1").length,
+      });
+    });
+    h.portSource.apply(twoPorts);
+    expect(seen).toEqual([{ state: "connected", connection: "closed", closes: 1 }]);
+
+    h.fakeInvoke.release();
+    await input.open();
+    expect(callsForId(h, "midi_open_input", "in1")).toHaveLength(2);
+    expect(input.connection).toBe("open");
+  });
+});

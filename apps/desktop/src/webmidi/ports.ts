@@ -238,7 +238,9 @@ export abstract class MidiPort extends EventTarget {
       await this.#releaseHeld();
       return this;
     }
-    this.connection = "open";
+    // The port list may have dropped this id while the native open was in flight; the
+    // object then takes the pending path, so a returning port releases its reference.
+    this.connection = this.state === "disconnected" ? "pending" : "open";
     this.onOpen();
     return this;
   }
