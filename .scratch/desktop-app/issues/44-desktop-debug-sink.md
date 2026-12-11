@@ -1,6 +1,6 @@
 # 44: The desktop bootstrap supplies the Studio debug sink
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** XS · **Wave:** 5 · **Plan refs:** Phase 5, D4
 
@@ -49,9 +49,34 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] `debug-sink.test.ts` was seen failing before `debug-sink.ts` existed, and passes with every case listed above
-- [ ] `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass from the repo root
-- [ ] `grep -nE '(^|[^.[:alnum:]_])(window|globalThis|__TAURI__|fetch)([^[:alnum:]_]|$)' apps/desktop/src/debug-sink.ts` prints nothing, and `apps/desktop/src/main.ts` registers the `debugSink` shim with `installDebugSink(globalThis, invoke)`
-- [ ] Release check (agent, no device): build with `pnpm --filter @ep133/desktop tauri build`, note the line count of `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, then open the `.app` from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running. Wait for the Studio to load, then quit. On start-up `App.tsx` calls the editor store's `init`, which runs the `check` command with no device. The new lines include one with `=== Studio loaded at tauri://localhost` and `[command] check` lines, each logged at info level with target `page`
-- [ ] `apps/desktop/README.md` says the desktop app's Studio page and Worker lines go to `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, in release and under `pnpm tauri dev`. The only mention of `apps/studio/logs/ep133-debug.log` left in it is about Chrome
-- [ ] `git diff --stat main` shows no change under `apps/studio/` or `apps/desktop/src-tauri/`
+- [x] `debug-sink.test.ts` was seen failing before `debug-sink.ts` existed, and passes with every case listed above
+- [x] `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass from the repo root
+- [x] `grep -nE '(^|[^.[:alnum:]_])(window|globalThis|__TAURI__|fetch)([^[:alnum:]_]|$)' apps/desktop/src/debug-sink.ts` prints nothing, and `apps/desktop/src/main.ts` registers the `debugSink` shim with `installDebugSink(globalThis, invoke)`
+- [x] Release check (agent, no device): build with `pnpm --filter @ep133/desktop tauri build`, note the line count of `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, then open the `.app` from `apps/desktop/src-tauri/target/release/bundle/macos/` with no dev server running. Wait for the Studio to load, then quit. On start-up `App.tsx` calls the editor store's `init`, which runs the `check` command with no device. The new lines include one with `=== Studio loaded at tauri://localhost` and `[command] check` lines, each logged at info level with target `page`
+- [x] `apps/desktop/README.md` says the desktop app's Studio page and Worker lines go to `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`, in release and under `pnpm tauri dev`. The only mention of `apps/studio/logs/ep133-debug.log` left in it is about Chrome
+- [x] `git diff --stat main` shows no change under `apps/studio/` or `apps/desktop/src-tauri/`
+
+## Comments
+
+- Implemented `createDebugSink`/`installDebugSink` as specified. `installDebugSink` uses `Object.defineProperty` with `writable` and `configurable` only (not enumerable), so the key stays out of `Object.keys(globalThis)`. One test beyond the list pins that an existing `__ep133DebugSink` is replaced.
+- Deviation: the rejected-invoke case uses a plain fake invoke instead of `vi.fn()`. The ticket says a `vi.fn()` fake that returns `Promise.reject(...)` fails the Vitest run without the `.catch`; measured here (Vitest 5.1.2), it does not: a rejected promise returned by a `vi.fn()` implementation is not reported as an unhandled rejection. A plain function that returns `Promise.reject(...)` is reported (exit 1) and is what the test uses. Fail-first and the `.catch` mutation below both rely on that.
+- Fail-first: with `debug-sink.ts` absent the suite failed to import the module. Every listed case was then seen failing under a temporary mutation, restored afterwards: prefixed lines, dropping the second call, removing the `try`, removing the `.catch` (run fails with `Unhandled Rejection`, exit 1), invoking at `createDebugSink` time, making `installDebugSink` a no-op, moving the bootstrap shims inside the missing-Web-MIDI branch, and skipping an existing `__ep133DebugSink`. All restored; `diff` against the saved originals was empty and the suite was green afterwards.
+- Commands: `pnpm install --frozen-lockfile` (ok), `pnpm test:desktop` (92 tests, 10 files, exit 0), `pnpm --filter @ep133/desktop typecheck` (exit 0), acceptance grep (no output, exit 1), `pnpm --filter @ep133/studio build:wasm` (ok), `pnpm --filter @ep133/desktop tauri build` (ok, bundle under `$CARGO_TARGET_DIR/release/bundle/macos/koko.133studio.app`).
+- Release check: log had 89 lines before launch; no `ep133-desktop` process and nothing on port 5175. Opened the bundle with `open`, waited 12 s, then stopped the app by PID after checking its command line. After start-up the log had 102 lines, including (target `page`, info level):
+  ```
+  [2026-12-11][01:21:35][page][INFO] 2026-12-11T01:21:35.748Z [page] === Studio loaded at tauri://localhost/#beat
+  [2026-12-11][01:21:35][page][INFO] 2026-12-11T01:21:35.748Z [command] check {"text":"@bpm 96\n@swing 54\n\nkick: ..."}
+  [2026-12-11][01:21:35][page][INFO] 2026-12-11T01:21:35.840Z [command] check ok in 92 ms {"beats":4,"bpm":96,...}
+  ```
+  Startup also wrote the `[desktop] bootstrap`/port lines and `first requestMIDIAccess: inputs=1 outputs=1`, but no open or send before Connect was clicked.
+- Extra Worker-lines check (the ticket expected this to wait for a device): in the same release run, selected `EP-133` in the `Hardware connection` combobox (headed click via `agent-desktop`). Worker lines then arrived at target `page`; the log grew from 102 to 238 lines. Samples:
+  ```
+  [2026-12-11][01:22:14][page][INFO] 2026-12-11T01:22:13.948Z [worker] -> init
+  [2026-12-11][01:22:14][page][INFO] 2026-12-11T01:22:13.966Z [worker] <- 5 bytes: 0c 00 00 02 00 (18 ms)
+  [2026-12-11][01:22:14][page][INFO] 2026-12-11T01:22:13.967Z [worker] -> get metadata node 2000 page 0
+  [2026-12-11][01:22:14][page][INFO] 2026-12-11T01:22:13.970Z [worker] <- 18 bytes: {"active":9000} (3 ms)
+  [2026-12-11][01:22:14][page][INFO] 2026-12-11T01:22:14.290Z [worker] job #4 pad-group done in 86 ms {"kind":"pad-group","group":"D",...}
+  ```
+  The Worker commands were `get` (56) and `init` (4) only; nothing was written to the device. The app was stopped by PID afterwards.
+- Reasoned, not tested: `installDebugSink` non-enumerability (only writable/configurable were required and are pinned indirectly by the replacement test); the README wording has no test.
+

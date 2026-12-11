@@ -4,7 +4,7 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 35 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- 36 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
 - **Agents may launch the app and use the EP-133.** The author ruled on the incident below: the device is free and fully backed up, and agents may connect, send and drive the window with the `agent-desktop` CLI (`agent-desktop skills get desktop` is its guide; a click on a combobox needs `--headed`). Changing what is stored on the device (uploads, deletes, project edits) still needs a reason in the ticket.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
@@ -37,6 +37,7 @@ Each came from something that went wrong.
 - **Ports.** 5175 is the Studio dev server. If something listens there it is the author's: the agent skips the check and does not kill it.
 - **No pushes by agents.** That is why the "Author part" boxes of 02 and 14 are unticked.
 - **Test first, and prove the test can fail.** For a test that passes on first run, the brief asks for a mutation: break the code, see the test fail, restore.
+- **Vitest 5.1.2 does not flag a rejection from a `vi.fn()` implementation as unhandled.** A test meant to fail on an unhandled rejection must use a plain function fake (44's review proved the `vi.fn()` version passes with the `.catch` removed).
 - **Reviewers mutate in the implementer's worktree**, one change at a time, restored with `git checkout`, ending with a clean `git status` and the same HEAD. Copying a worktree to `/tmp` was too heavy.
 - **Throwaway spikes** live on local branches that are never merged or pushed. A ticket whose spec needs code the ticket puts out of scope does that part on such a branch.
 - **The Studio does not know its host.** No "tauri" or "desktop" in `apps/studio/src`, its tests or its commit messages.
@@ -45,7 +46,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36 passed first time.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36 and 44 passed first time.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -59,16 +60,15 @@ The pattern: the implementer follows a precise spec faithfully and reports hones
 
 ## The queue
 
-Four tickets remain. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
+Three tickets remain. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
-| 44 desktop debug sink | 07, 17, 36 | The sink contract is in `apps/studio/src/api/debug-log.ts`. Worker lines arrive only for connects made after the sink is installed. `log_lines` (25) takes a batch and logs one `page` record per entry, in order. |
 | 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. Since 29, backups call the picker synchronously inside the click and protect only after `close` resolves. |
 | 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
 | 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
 
-Suggested order: 44, 45, 46; then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 and 45 register; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
+Suggested order: 45, 46; then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 registers its picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 

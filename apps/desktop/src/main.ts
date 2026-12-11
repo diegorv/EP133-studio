@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { bootstrap } from "./bootstrap";
+import { installDebugSink } from "./debug-sink";
 import { installSaveFilePicker } from "./shims/save-file-picker";
 import { createWebMidi } from "./webmidi/create-web-midi";
 import { createPollPortSource } from "./webmidi/poll-port-source";
@@ -27,6 +28,7 @@ bootstrap(window, {
       }),
     }),
   shims: [
+    { name: "debugSink", install: () => installDebugSink(globalThis, invoke) },
     {
       name: "showSaveFilePicker",
       install: () => installSaveFilePicker(window, { save, writeFile }),
