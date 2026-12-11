@@ -641,3 +641,63 @@ describe("a reopen that settles after the port went away again", () => {
     expect(output.connection).toBe("open");
   });
 });
+
+it("treats a failed fresh open for a newer return like a failed reopen", async () => {
+  const h = harness({ initial: outputOnly });
+  const { requestMIDIAccess } = createWebMidi(h.deps);
+  const access = await requestMIDIAccess();
+  const output = access.outputs.get("out1")!;
+  h.portSource.apply(empty);
+  await output.open();
+  expect(output.connection).toBe("pending");
+
+  // Two replugs during one held reopen: the second return joins the first one's open,
+  // which the departure between them dropped, so the object opens afresh on settle.
+  h.fakeInvoke.hold("midi_open_output");
+  h.portSource.apply(outputOnly);
+  h.portSource.apply(empty);
+  h.portSource.apply(outputOnly);
+  expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(1);
+
+  const events: Array<{ target: string; state: string; connection: string }> = [];
+  const record = (target: string) => (event: Event) => {
+    const port = (event as Event & { port: { state: string; connection: string } }).port;
+    events.push({ target, state: port.state, connection: port.connection });
+  };
+  output.addEventListener("statechange", record("port"));
+  access.addEventListener("statechange", record("access"));
+
+  const settled = output.open().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    h.fakeInvoke.resolveNext();
+    h.fakeInvoke.release();
+    h.fakeInvoke.answer((command) =>
+      command === "midi_open_output" ? Promise.reject("device busy") : undefined,
+    );
+    await flushMicrotasks(20);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+
+  expect(unhandled).toEqual([]);
+  const outcome = await Promise.race([
+    settled,
+    new Promise<"never">((resolve) => setTimeout(() => resolve("never"), 50)),
+  ]);
+  expect(outcome).toMatchObject({
+    error: { name: "NotAllowedError", message: "device busy" },
+  });
+  expect(output.connection).toBe("closed");
+  expect(events).toEqual([
+    { target: "port", state: "connected", connection: "closed" },
+    { target: "access", state: "connected", connection: "closed" },
+  ]);
+});
