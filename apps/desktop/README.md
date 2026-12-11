@@ -41,8 +41,10 @@ To run the Studio in Chrome at the same time, open `http://127.0.0.1:5175` in Ch
 then append to the same debug log.
 
 In dev, the polyfill's `[desktop]` lines go to
-`~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (see [Logs](#logs)). The Studio's own
-debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite dev route until 44.
+`~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (see [Logs](#logs)). The Studio's page
+and Worker debug lines go there too, in release as well. Under `pnpm tauri dev` the host sink
+replaces the POST to the Vite route; a Chrome tab on the dev server has no sink, so it still writes
+`apps/studio/logs/ep133-debug.log`.
 
 ## Polyfill
 
@@ -84,8 +86,10 @@ The file name is set explicitly in `main.rs`. The plugin derives the active file
 `koko.133studio` would shorten to `koko.log`.
 
 In dev and in release, the polyfill's `[desktop]` lines go to this file, through the `log_lines`
-command. The Studio's own debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite
-dev route until 44.
+command. The Studio's page and Worker debug lines go there too, through the same command, in release
+and under `pnpm tauri dev`. Under `pnpm tauri dev` the sink replaces the POST to the Vite route; a
+Chrome tab on the dev server has no sink, so it still writes
+`apps/studio/logs/ep133-debug.log`.
 
 While MIDI is sent, the `timing` target writes a `lateness window` and a `lateness session` line
 every 5 s, each naming four series: `wake` (deadline to the scheduler's wake time), `send` (deadline
