@@ -8,12 +8,14 @@ import {
 } from "../create-web-midi";
 import { createPollPortSource } from "../poll-port-source";
 import {
+  answerMidiClock,
   createFakeChannels,
-  createFakeClock,
   createFakeInvoke,
   createFakePortSource,
+  createFakeRustClock,
   createFakeTimers,
   flushMicrotasks,
+  type FakeRustClock,
   type Responder,
 } from "./fakes";
 
@@ -23,27 +25,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function harness(
-  options: {
-    respond?: Responder;
-    initial?: PortList;
-    timeOrigin?: number;
-    now?: number;
-  } = {},
-) {
-  const fakeInvoke = createFakeInvoke(options.respond);
+function harness(options: { respond?: Responder; initial?: PortList; rust?: FakeRustClock } = {}) {
+  const rust = options.rust ?? createFakeRustClock();
+  const fakeInvoke = createFakeInvoke(answerMidiClock(rust, options.respond));
   const channels = createFakeChannels();
-  const fakeClock = createFakeClock(options.timeOrigin, options.now);
   const log = vi.fn();
   const portSource = createFakePortSource(options.initial);
   const deps: WebMidiDeps = {
     invoke: fakeInvoke.invoke,
     createChannel: channels.createChannel,
-    clock: fakeClock.clock,
+    clock: rust.clock,
     log,
     ports: portSource.source,
   };
-  return { deps, fakeInvoke, channels, clock: fakeClock, log, portSource };
+  return { deps, fakeInvoke, channels, clock: rust.clock, rust, log, portSource };
 }
 
 const twoPorts: PortList = {
@@ -84,10 +79,11 @@ describe("createWebMidi", () => {
   });
 
   it("starts one poll interval from the first requestMIDIAccess", async () => {
-    const fakeInvoke = createFakeInvoke(() => ({ inputs: [], outputs: [] }));
     const fakeTimers = createFakeTimers();
-    const h = harness();
-    h.deps.invoke = fakeInvoke.invoke;
+    const h = harness({
+      respond: (command) => (command === "midi_ports" ? { inputs: [], outputs: [] } : undefined),
+    });
+    const fakeInvoke = h.fakeInvoke;
     h.deps.ports = createPollPortSource({
       invoke: fakeInvoke.invoke,
       timers: fakeTimers.timers,
@@ -108,7 +104,11 @@ describe("createWebMidi", () => {
   });
 
   it("uses the Tauri command names and argument shapes", async () => {
-    const h = harness({ initial: twoPorts, timeOrigin: 1000, now: 5 });
+    const OFFSET_US = 1_000_000;
+    const h = harness({
+      initial: twoPorts,
+      rust: createFakeRustClock({ trueUs: 5_500, offsetUs: OFFSET_US }),
+    });
     const { requestMIDIAccess } = createWebMidi(h.deps);
     const access = await requestMIDIAccess();
     const input = access.inputs.get("in1")!;
@@ -136,18 +136,23 @@ describe("createWebMidi", () => {
 
     const sends = h.fakeInvoke.callsFor("midi_send");
     expect(sends[0]?.args).toEqual({
-      messages: [{ id: "out1", bytes: [1, 2, 3], atMs: null }],
-      sentMs: 1005,
+      messages: [{ id: "out1", bytes: [1, 2, 3], deadlineUs: null }],
+      sentUs: 5000 + OFFSET_US,
     });
     expect(sends[1]?.args).toEqual({
-      messages: [{ id: "out1", bytes: [4], atMs: 1020 }],
-      sentMs: 1005,
+      messages: [{ id: "out1", bytes: [4], deadlineUs: 20_000 + OFFSET_US }],
+      sentUs: 5000 + OFFSET_US,
     });
     expect(sends[2]?.args).toEqual({
-      messages: [{ id: "out1", bytes: [5], atMs: null }],
-      sentMs: 1005,
+      messages: [{ id: "out1", bytes: [5], deadlineUs: null }],
+      sentUs: 5000 + OFFSET_US,
     });
-    expect(sends[3]?.args).toEqual({ messages: [{ id: "out1", clear: true }], sentMs: 1005 });
+    expect(sends[3]?.args).toEqual({
+      messages: [{ id: "out1", clear: true }],
+      sentUs: 5000 + OFFSET_US,
+    });
+
+    expect(h.fakeInvoke.callsFor("midi_clock").every((call) => call.args === undefined)).toBe(true);
 
     await input.close();
     expect(h.fakeInvoke.callsFor("midi_close_input")[0]?.args).toEqual({ id: "in1" });

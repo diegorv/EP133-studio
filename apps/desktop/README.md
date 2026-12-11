@@ -96,6 +96,11 @@ every 5 s, each naming four series: `wake` (deadline to the scheduler's wake tim
 to just before each send, read from the clock per entry), `late_on_arrival` (a scheduled time that
 had already passed when the batch arrived, measured in Rust) and `ipc` (page send to command start).
 
+The page's `clock` lines report the offset between its clock and Rust's: `clock offset=<µs>
+width=<µs> samples=<n>` each time an estimate is adopted, `clock offset samples disagree, using the
+tightest round trip` when no single offset fits the samples, and `clock discrepancy=<µs> us,
+re-estimating` when a send's round trip contradicts the offset by more than 2 ms.
+
 ## Scheduler QoS
 
 The scheduler thread runs at `QOS_CLASS_USER_INTERACTIVE`, so macOS schedules it ahead of background

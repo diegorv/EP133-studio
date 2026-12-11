@@ -23,7 +23,7 @@ describe("webmidi modules", () => {
     createWebMidi({
       invoke,
       createChannel: () => ({ onmessage: () => {} }),
-      clock: { now: () => 0, timeOrigin: 0 },
+      clock: { now: () => 0 },
       log,
       ports: { sync: async () => {} },
     });

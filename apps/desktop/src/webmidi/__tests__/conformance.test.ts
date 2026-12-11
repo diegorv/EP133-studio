@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebMidi, type PortList, type WebMidiDeps } from "../create-web-midi";
 import {
+  answerMidiClock,
   createFakeChannels,
-  createFakeClock,
   createFakeInvoke,
   createFakePortSource,
+  createFakeRustClock,
   flushMicrotasks,
   type Responder,
 } from "./fakes";
@@ -16,9 +17,9 @@ afterEach(() => {
 });
 
 function harness(options: { respond?: Responder; initial?: PortList } = {}) {
-  const fakeInvoke = createFakeInvoke(options.respond);
+  const fakeClock = createFakeRustClock();
+  const fakeInvoke = createFakeInvoke(answerMidiClock(fakeClock, options.respond));
   const channels = createFakeChannels();
-  const fakeClock = createFakeClock();
   const log = vi.fn();
   const portSource = createFakePortSource(options.initial);
   const deps: WebMidiDeps = {
@@ -210,9 +211,9 @@ describe("implicit open on send", () => {
     const sends = h.fakeInvoke.callsFor("midi_send");
     expect(sends).toHaveLength(1);
     expect(messagesOf(sends[0]!)).toEqual([
-      { id: "A", bytes: [0xa1], atMs: null },
-      { id: "B", bytes: [0xb1], atMs: null },
-      { id: "A", bytes: [0xa2], atMs: null },
+      { id: "A", bytes: [0xa1], deadlineUs: null },
+      { id: "B", bytes: [0xb1], deadlineUs: null },
+      { id: "A", bytes: [0xa2], deadlineUs: null },
     ]);
     expect(a.connection).toBe("open");
 
@@ -248,7 +249,7 @@ describe("implicit open on send", () => {
     await flushMicrotasks(12);
 
     const carried = h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf);
-    expect(carried).toEqual([{ id: "B", bytes: [0xb1], atMs: null }]);
+    expect(carried).toEqual([{ id: "B", bytes: [0xb1], deadlineUs: null }]);
     const failures = h.log.mock.calls
       .map(([message]) => message as string)
       .filter((message) => message.startsWith("output open failed"));
@@ -260,8 +261,8 @@ describe("implicit open on send", () => {
     h.fakeInvoke.resolveNext();
     await flushMicrotasks(12);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "B", bytes: [0xb1], atMs: null },
-      { id: "A", bytes: [0xa3], atMs: null },
+      { id: "B", bytes: [0xb1], deadlineUs: null },
+      { id: "A", bytes: [0xa3], deadlineUs: null },
     ]);
   });
 
@@ -295,7 +296,7 @@ describe("implicit open on send", () => {
     h.fakeInvoke.resolveNext();
     await flushMicrotasks(12);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "B", bytes: [0xb1], atMs: null },
+      { id: "B", bytes: [0xb1], deadlineUs: null },
     ]);
     expect(a.connection).toBe("closed");
     expect(b.connection).toBe("open");
@@ -422,7 +423,7 @@ describe("pending connection state", () => {
     await flushMicrotasks(12);
     expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(opens);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "out1", bytes: [0x01], atMs: null },
+      { id: "out1", bytes: [0x01], deadlineUs: null },
     ]);
   });
 
@@ -575,10 +576,13 @@ describe("implicit open that waits for a native close", () => {
     ],
   };
 
+  // The clock estimate's own calls are pinned in clock-offset.test.ts.
   const trace = (h: ReturnType<typeof harness>) =>
-    h.fakeInvoke.calls.map((call) =>
-      call.command === "midi_send" ? "midi_send" : `${call.command}(${String(call.args?.id)})`,
-    );
+    h.fakeInvoke.calls
+      .filter((call) => call.command !== "midi_clock")
+      .map((call) =>
+        call.command === "midi_send" ? "midi_send" : `${call.command}(${String(call.args?.id)})`,
+      );
 
   it("holds every queued message until the same object has reopened after its own close", async () => {
     const h = harness({ initial: twoOutputs });
@@ -611,9 +615,9 @@ describe("implicit open that waits for a native close", () => {
       "midi_send",
     ]);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "A", bytes: [0xa1], atMs: null },
-      { id: "B", bytes: [0xb1], atMs: null },
-      { id: "A", bytes: [0xa2], atMs: null },
+      { id: "A", bytes: [0xa1], deadlineUs: null },
+      { id: "B", bytes: [0xb1], deadlineUs: null },
+      { id: "A", bytes: [0xa2], deadlineUs: null },
     ]);
     expect(a.connection).toBe("open");
   });
@@ -651,9 +655,9 @@ describe("implicit open that waits for a native close", () => {
       "midi_send",
     ]);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "A", bytes: [0xa7], atMs: null },
-      { id: "B", bytes: [0xb8], atMs: null },
-      { id: "A", bytes: [0xa9], atMs: null },
+      { id: "A", bytes: [0xa7], deadlineUs: null },
+      { id: "B", bytes: [0xb8], deadlineUs: null },
+      { id: "A", bytes: [0xa9], deadlineUs: null },
     ]);
     expect(xA.connection).toBe("open");
     expect(yA.connection).toBe("closed");
@@ -704,7 +708,7 @@ describe("a port that disappears while its native open is in flight", () => {
     await flushMicrotasks(12);
     expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(opens);
     expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-      { id: "out1", bytes: [0x01], atMs: null },
+      { id: "out1", bytes: [0x01], deadlineUs: null },
     ]);
     expect(output.connection).toBe("open");
 
@@ -815,8 +819,8 @@ describe("opens in flight for several ids", () => {
       const sends = h.fakeInvoke.callsFor("midi_send");
       expect(sends).toHaveLength(2);
       expect(messagesOf(sends[1]!)).toEqual([
-        { id: "A", bytes: [0xa1], atMs: null },
-        { id: "B", bytes: [0xb1], atMs: null },
+        { id: "A", bytes: [0xa1], deadlineUs: null },
+        { id: "B", bytes: [0xb1], deadlineUs: null },
       ]);
     },
   );

@@ -3,10 +3,11 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { createWebMidi, type PortList, type WebMidiDeps } from "../create-web-midi";
 import {
+  answerMidiClock,
   createFakeChannels,
-  createFakeClock,
   createFakeInvoke,
   createFakePortSource,
+  createFakeRustClock,
   flushMicrotasks,
   type Responder,
 } from "./fakes";
@@ -18,9 +19,9 @@ afterEach(() => {
 });
 
 function harness(options: { respond?: Responder; initial?: PortList } = {}) {
-  const fakeInvoke = createFakeInvoke(options.respond);
+  const fakeClock = createFakeRustClock();
+  const fakeInvoke = createFakeInvoke(answerMidiClock(fakeClock, options.respond));
   const channels = createFakeChannels();
-  const fakeClock = createFakeClock();
   const log = vi.fn();
   const portSource = createFakePortSource(options.initial);
   const deps: WebMidiDeps = {
@@ -99,7 +100,7 @@ it("reopens an output that returns and fires one statechange after the open sett
   output.send([0x90, 60, 100]);
   await flushMicrotasks(12);
   expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-    { id: "out1", bytes: [0x90, 60, 100], atMs: null },
+    { id: "out1", bytes: [0x90, 60, 100], deadlineUs: null },
   ]);
 });
 
@@ -244,7 +245,7 @@ it("closes every pending object and logs when the reopen rejects", async () => {
   await flushMicrotasks(12);
   expect(callsForId(h, "midi_open_output", "out1")).toHaveLength(opens + 1);
   expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-    { id: "out1", bytes: [0x01], atMs: null },
+    { id: "out1", bytes: [0x01], deadlineUs: null },
   ]);
 });
 
@@ -326,9 +327,9 @@ it("keeps open() waiting for the reopen and sends queued messages after it in or
   expect(resolved).toBe(true);
   expect(a.connection).toBe("open");
   expect(h.fakeInvoke.callsFor("midi_send").flatMap(messagesOf)).toEqual([
-    { id: "A", bytes: [0xa1], atMs: null },
-    { id: "B", bytes: [0xb1], atMs: null },
-    { id: "A", bytes: [0xa2], atMs: null },
+    { id: "A", bytes: [0xa1], deadlineUs: null },
+    { id: "B", bytes: [0xb1], deadlineUs: null },
+    { id: "A", bytes: [0xa2], deadlineUs: null },
   ]);
 });
 

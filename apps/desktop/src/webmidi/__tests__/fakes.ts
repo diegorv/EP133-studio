@@ -33,8 +33,11 @@ export function createFakeInvoke(respond: Responder = () => undefined): FakeInvo
   let holding = false;
   let heldCommand: string | undefined;
 
+  // Holding everything leaves the clock estimate running: tests that freeze the port and queue
+  // machinery are not about the estimate, and a stalled sample would freeze every send. A test
+  // that wants the estimate stalled asks for it by name.
   const shouldHold = (command: string) =>
-    holding && (heldCommand === undefined || heldCommand === command);
+    holding && (heldCommand === undefined ? command !== "midi_clock" : heldCommand === command);
 
   const invoke: Invoke = (command, args) => {
     const call: InvokeCall = { command, args };
@@ -71,17 +74,64 @@ export function createFakeInvoke(respond: Responder = () => undefined): FakeInvo
 }
 
 export interface FakeClock {
-  clock: { now(): number; timeOrigin: number };
+  clock: { now(): number };
   setNow(value: number): void;
 }
 
-export function createFakeClock(timeOrigin = 1000, now = 0): FakeClock {
+export function createFakeClock(now = 0): FakeClock {
   let current = now;
   return {
-    clock: { now: () => current, timeOrigin },
+    clock: { now: () => current },
     setNow: (value) => {
       current = value;
     },
+  };
+}
+
+/**
+ * Both monotonic clocks from one true time in microseconds: the page reads it floored to whole
+ * milliseconds, Rust reads it plus the offset between them. The default phase (500 µs) puts a
+ * static round trip's estimate exactly on the true offset.
+ */
+export interface FakeRustClock {
+  clock: { now(): number };
+  /** The value a `midi_clock` call returns at this instant. */
+  midiClock(): number;
+  advance(us: number): void;
+  setOffset(us: number): void;
+  readonly trueUs: number;
+  readonly offsetUs: number;
+}
+
+export function createFakeRustClock(
+  options: { trueUs?: number; offsetUs?: number } = {},
+): FakeRustClock {
+  let trueUs = options.trueUs ?? 1_000_500;
+  let offsetUs = options.offsetUs ?? 0;
+  return {
+    clock: { now: () => Math.floor(trueUs / 1000) },
+    midiClock: () => Math.floor(trueUs + offsetUs),
+    advance: (us) => {
+      trueUs += us;
+    },
+    setOffset: (us) => {
+      offsetUs = us;
+    },
+    get trueUs() {
+      return trueUs;
+    },
+    get offsetUs() {
+      return offsetUs;
+    },
+  };
+}
+
+/** Answers `midi_clock` from the fake Rust clock unless `respond` already did. */
+export function answerMidiClock(rust: FakeRustClock, respond?: Responder): Responder {
+  return (command, args) => {
+    const answer = respond?.(command, args);
+    if (answer !== undefined) return answer;
+    return command === "midi_clock" ? rust.midiClock() : undefined;
   };
 }
 
@@ -159,6 +209,8 @@ export function createFakePortSource(
   };
 }
 
-export async function flushMicrotasks(turns = 8): Promise<void> {
+// The first batch now waits for the 8-sample clock estimate and its IPC round trips, so a
+// handful of turns no longer reaches midi_send.
+export async function flushMicrotasks(turns = 40): Promise<void> {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 }

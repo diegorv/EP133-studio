@@ -1,3 +1,4 @@
+import { createClockOffset } from "./clock-offset";
 import {
   createNativeConnections,
   createPortRegistry,
@@ -26,7 +27,8 @@ export interface PortSource {
 export interface WebMidiDeps {
   invoke: Invoke;
   createChannel(): { onmessage: (bytes: number[]) => void };
-  clock: { now(): number; timeOrigin: number };
+  /** The page's monotonic clock in milliseconds; WebKit floors it to 1 ms. */
+  clock: { now(): number };
   log(message: string): void;
   ports: PortSource;
 }
@@ -42,6 +44,11 @@ export interface WebMidi {
 // Everything is per factory instance: importing or calling createWebMidi must not
 // touch globals, start timers or invoke a command.
 export function createWebMidi(deps: WebMidiDeps): WebMidi {
+  const offset = createClockOffset({
+    invoke: deps.invoke,
+    clock: deps.clock,
+    log: deps.log,
+  });
   const native = createNativeConnections({
     invoke: deps.invoke,
     createChannel: deps.createChannel,
@@ -49,6 +56,7 @@ export function createWebMidi(deps: WebMidiDeps): WebMidi {
   const queue = createSendQueue({
     invoke: deps.invoke,
     clock: deps.clock,
+    offset,
     log: deps.log,
     pendingOpen: (id) => native.pendingOpen("output", id),
   });
@@ -64,6 +72,9 @@ export function createWebMidi(deps: WebMidiDeps): WebMidi {
     async requestMIDIAccess(options = {}) {
       const access = new MidiAccess(Boolean(options.sysex));
       registry.registerAccess(access);
+      // The first access starts the clock estimate and does not wait for it; a send made
+      // meanwhile waits in the queue's pump. A later estimate only starts on a contradiction.
+      void offset.ensure();
       try {
         await deps.ports.sync(registry.applyPortList);
       } catch (error) {
