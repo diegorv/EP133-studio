@@ -163,6 +163,10 @@ cargo test --workspace --locked --manifest-path apps/desktop/src-tauri/Cargo.tom
 
 The desktop crate is its own Cargo workspace, which is why it has a separate `cargo test` line.
 
+## See also
+
+New to the K.O. II? The [EP-133 K.O. II guided tutorial](https://ep-133-tutorial.koko.legal) ([source](https://github.com/diegorv/teenage.engineering-ep-133-tutorial)) walks through the device step by step, with a clickable drawing of the panel, in Portuguese, English, Spanish and Japanese. It is unofficial too, built from the official guide.
+
 ## Credits
 
 koko.133studio exists because of other people's work:
