@@ -446,7 +446,9 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
 - Tauri 2.13's `prepare_pending_webview` builds a new script list, pushes `__TAURI_INTERNALS__` and
   the IPC scripts first, and then appends the user's initialization scripts
   ([`manager/webview.rs`](https://github.com/tauri-apps/tauri/blob/tauri-v2.13.0/crates/tauri/src/manager/webview.rs)).
-  Keep the runtime check: if it does not hold, set `withGlobalTauri: true` and use `window.__TAURI__`.
+  Confirmed at runtime in 36: the start line and the first `requestMIDIAccess` line reach the log
+  through `invoke` in both `tauri dev` and the release `.app`, so IPC works from an initialization
+  script with `withGlobalTauri: false`.
 
 **Scope, polyfill:**
 

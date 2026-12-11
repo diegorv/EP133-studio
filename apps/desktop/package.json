@@ -7,7 +7,8 @@
     "tauri": "tauri",
     "icon": "tauri icon ../../docs/assets/koko-133studio-icon.svg",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:polyfill": "vite build"
   },
   "devDependencies": {
     "@tauri-apps/api": "~2.13.0",

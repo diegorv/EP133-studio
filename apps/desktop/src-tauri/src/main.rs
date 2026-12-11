@@ -1,5 +1,6 @@
-// koko.133studio: the Studio in a Tauri window. WKWebView has no Web MIDI, so polyfill.js implements the subset
-// the Studio uses on top of these midir commands.
+// koko.133studio: the Studio in a Tauri window. WKWebView has no Web MIDI, so the TypeScript
+// polyfill in apps/desktop/src/ (built to a bundle the window embeds) implements the subset the
+// Studio uses on top of these midir commands.
 
 mod midi_notifications;
 
@@ -412,7 +413,7 @@ fn main() {
             WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("koko.133studio")
                 .inner_size(1440.0, 900.0)
-                .initialization_script(include_str!("../polyfill.js"))
+                .initialization_script(include_str!(env!("EP133_POLYFILL_PATH")))
                 .disable_drag_drop_handler()
                 .build()?;
             Ok(())
