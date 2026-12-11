@@ -4,8 +4,8 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 34 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 35, 39, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
-- **No agent launches the app** until the author rules on the incident below. Every remaining Rust or factory ticket has a launch check, so this gates 36 and everything after it.
+- 35 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- **Agents may launch the app and use the EP-133.** The author ruled on the incident below: the device is free and fully backed up, and agents may connect, send and drive the window with the `agent-desktop` CLI (`agent-desktop skills get desktop` is its guide; a click on a combobox needs `--headed`). Changing what is stored on the device (uploads, deletes, project edits) still needs a reason in the ticket.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
 
@@ -30,8 +30,8 @@ Each came from something that went wrong.
 - **Shared Cargo target for the desktop crate.** `export CARGO_TARGET_DIR=<main checkout>/target/shared-desktop`. Builds are then incremental. The bundle lands in `$CARGO_TARGET_DIR/release/bundle/macos/`, not under `apps/desktop/src-tauri/target`, so a brief must say so wherever a ticket names the default path. Docs still describe the default path. Remove `$CARGO_TARGET_DIR/release/bundle` before a build whose check counts the `.app` files.
 - **wasm-bindgen.** `export KOII_WASM_BINDGEN=<main checkout>/target/koii-wasm-tools/bin/wasm-bindgen`. A fresh worktree has no `node_modules` and no generated WASM bindings: `pnpm install --frozen-lockfile`, then `pnpm --filter @ep133/studio build:wasm` before any Studio typecheck.
 - **Process safety.** No `pkill`, no `killall`. An agent stops only what it started, by PID, after checking the executable path. One agent's `pkill -f "node.*vite"` killed a process from another worktree.
-- **Device safety.** An EP-133 is plugged into this Mac and another session uses it. An agent must never trigger a connect action, send anything to the device, call `getUserMedia`, or answer a permission prompt.
-- **The idle app connected by itself.** During 58, an agent left `pnpm tauri dev` running while it edited `main.rs`; the watcher restarted the app. About 33 s after the page loaded, the app opened the EP-133 input and output and sent MIDI: 63 messages in the first 5 s, then a 3-byte message about once a second for 26 s. Nobody clicked Connect. The evidence is the 21:38 UTC lines of `koko.133studio.log`. Cause not confirmed. The suspect is the Studio's Remote MCP relay (`apps/studio/src/stores/remote-mcp-store.ts`): its token sits in the webview's localStorage and it reconnects by itself, so another session's MCP calls could reach this window. The other suspect is state restored after the restart. Earlier launches, stopped within 10 to 60 s and never edited during, did not connect. Until the author rules, briefs say: do not launch the app. After that, at the least: stop a launch by PID right after the line it needs, and never edit sources while `tauri dev` runs.
+- **Device safety.** The EP-133 plugged into this Mac is free for agents (see above). Never call `getUserMedia` or answer a macOS permission prompt: those grants belong to the author.
+- **The idle app connected by itself.** During 58, an agent left `pnpm tauri dev` running while it edited `main.rs`; the watcher restarted the app. About 33 s after the page loaded, the app opened the EP-133 input and output and sent MIDI: 63 messages in the first 5 s, then a 3-byte message about once a second for 26 s. Nobody clicked Connect. The evidence is the 21:38 UTC lines of `koko.133studio.log`. Cause not confirmed. The suspect is the Studio's Remote MCP relay (`apps/studio/src/stores/remote-mcp-store.ts`): its token sits in the webview's localStorage and it reconnects by itself, so another session's MCP calls could reach this window. The other suspect is state restored after the restart. Earlier launches, stopped within 10 to 60 s and never edited during, did not connect. 36 left the dev and release apps idle for about 80 s each and saw no open or send. Rules that stay: stop a launch by PID when its check is done, never edit sources while `tauri dev` runs, and report any open or send nobody clicked for.
 - **Never signal a process group.** During 25, a group kill took down the agent's own shell.
 - **The installed app belongs to the author.** `/Applications/EP-133 Studio.app` is an old build with the old identifier and no single-instance plugin. Agents do not delete, replace or quit it. If `pgrep -fl ep133-desktop` shows a copy before a launch check, the check is skipped and reported as not done.
 - **Ports.** 5175 is the Studio dev server. If something listens there it is the author's: the agent skips the check and does not kill it.
@@ -45,7 +45,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36 passed first time.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -59,17 +59,16 @@ The pattern: the implementer follows a precise spec faithfully and reports hones
 
 ## The queue
 
-Five tickets remain, all behind 36, which needs the launch question settled. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
+Four tickets remain. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
-| 36 polyfill build pipeline | 14, 15, 25, 27 | First time the factory runs in the real webview, and CI runs Node 22 while the suite has only run on Node 26. Unpinned factory paths: `open()` retried after a failure; recovery after the first `midi_ports` fails; messages on a closed input. The pump sends an empty `midi_send` batch when a failed open drops every queued entry: harmless in Rust, but it adds an IPC sample, and skipping it is one line. Deleting `polyfill.js` drops 32's `[tauri-poc]` transition lines and the `bridge 5s:` counters; the factory's transition lines use the same format and must reach the log through `log_lines`. 33 already removed the `midi_stats` consumer. |
 | 44 desktop debug sink | 07, 17, 36 | The sink contract is in `apps/studio/src/api/debug-log.ts`. Worker lines arrive only for connects made after the sink is installed. `log_lines` (25) takes a batch and logs one `page` record per entry, in order. |
 | 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. Since 29, backups call the picker synchronously inside the click and protect only after `close` resolves. |
 | 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
 | 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
 
-Suggested order: 36; then 44, 45, 46; then 50.
+Suggested order: 44, 45, 46; then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 and 45 register; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 

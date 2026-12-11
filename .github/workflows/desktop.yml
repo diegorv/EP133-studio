@@ -163,14 +163,14 @@ jobs:
           grep -qF 'src="./assets/' apps/studio/dist/index.html
           ls apps/studio/dist/assets/*.wasm
 
+      - name: Build the desktop polyfill
+        run: pnpm --filter @ep133/desktop build:polyfill
+
       # "" is the beforeBuildCommand override the pinned 2.13 CLI skips: run_hook ignores
       # an empty script, so the Studio from the step above is what gets embedded. Use
       # null (which removes the key) if a future CLI runs the hook anyway. A hook that
       # runs logs "Running beforeBuildCommand", a line only the CLI prints, so the guard
       # greps that instead of the bare word, which pnpm also echoes with the script line.
-      - name: Build the desktop polyfill
-        run: pnpm --filter @ep133/desktop build:polyfill
-
       - name: Build the desktop app
         run: |
           set -o pipefail
