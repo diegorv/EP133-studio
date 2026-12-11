@@ -23,11 +23,55 @@ pub struct OutMessage {
 }
 
 /// What `midi_send` returns: Rust's clock reading when it handled the batch, in microseconds since
-/// the anchor. The page uses it as one free clock-offset sample per resolved send.
+/// the anchor. The page uses it as one free clock-offset sample per resolved send. Failures are
+/// reports about ports, not errors of the command, so the receipt carries them.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendReceipt {
     pub now_us: u64,
+    pub failures: Vec<PortFailure>,
+}
+
+/// Why a sink refused a send: no connection for the id, or the connection's own error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SinkError {
+    NotOpen,
+    Send(String),
+}
+
+impl SinkError {
+    fn kind(&self) -> FailureKind {
+        match self {
+            SinkError::NotOpen => FailureKind::NotOpen,
+            SinkError::Send(_) => FailureKind::Send,
+        }
+    }
+
+    fn message(&self) -> &str {
+        match self {
+            // The POC's text for a missing id, kept so the page's log reads the same as before.
+            SinkError::NotOpen => "MIDI output is not open",
+            SinkError::Send(message) => message,
+        }
+    }
+}
+
+/// The two failure kinds as the page reads them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FailureKind {
+    Send,
+    NotOpen,
+}
+
+/// One port's collected failure: the first error text, its kind, and a saturating count.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortFailure {
+    pub id: String,
+    pub kind: FailureKind,
+    pub error: String,
+    pub count: u64,
 }
 
 /// Upper-inclusive bucket edges in microseconds; a value in `(previous, edge]` lands in `edge`'s
@@ -235,7 +279,7 @@ fn format_histogram(name: &str, histogram: &HistogramSnapshot) -> String {
 
 /// A destination for immediate and scheduled sends.
 pub trait Sink {
-    fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String>;
+    fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), SinkError>;
 }
 
 /// Removes and returns every open connection in `open` whose id is not in `listed`, sorted by id.
@@ -338,9 +382,37 @@ pub struct Scheduler {
     queue: BinaryHeap<Reverse<Entry>>,
     next: u64,
     stats: Stats,
+    /// First-seen order, one record per (id, kind), emptied by `send_batch`'s `Ok`.
+    failures: Vec<PortFailure>,
 }
 
 impl Scheduler {
+    /// Records one sink error under the same lock as the queue. The kind is part of the key, so an
+    /// id holds at most two records however many sends fail.
+    fn record_failure(&mut self, id: &str, error: SinkError) {
+        let kind = error.kind();
+        if let Some(record) = self
+            .failures
+            .iter_mut()
+            .find(|record| record.id == id && record.kind == kind)
+        {
+            record.count = record.count.saturating_add(1);
+            return;
+        }
+        self.failures.push(PortFailure {
+            id: id.to_string(),
+            kind,
+            error: error.message().to_string(),
+            count: 1,
+        });
+    }
+
+    /// Drops an id's records. The open and close commands call it, so a record from an old
+    /// connection cannot mark a reopened or closed port.
+    pub fn forget_failures(&mut self, id: &str) {
+        self.failures.retain(|record| record.id != id);
+    }
+
     /// Drops the queued messages for one output, leaving the others.
     pub fn clear(&mut self, id: &str) {
         self.queue.retain(|Reverse(entry)| entry.id != id);
@@ -359,8 +431,9 @@ impl Scheduler {
         vanished
     }
 
-    /// Sends every queued message whose deadline is at or before `now`, in order. Sink errors are
-    /// ignored here; the scheduler thread keeps running so one failed port does not stall others.
+    /// Sends every queued message whose deadline is at or before `now`, in order. A sink error is
+    /// recorded for the caller; the scheduler thread keeps running so one failed port does not
+    /// stall others.
     pub fn drain_due(
         &mut self,
         now: Instant,
@@ -375,7 +448,9 @@ impl Scheduler {
             // `wake` uses the single `now` of this drain; `send` reads the clock per entry so a
             // burst (a chord) shows each send's own lateness instead of under-reporting it.
             let send_at = clock();
-            let _ = sink.send(&entry.id, &entry.bytes);
+            if let Err(error) = sink.send(&entry.id, &entry.bytes) {
+                self.record_failure(&entry.id, error);
+            }
             self.stats
                 .add_wake(now.saturating_duration_since(entry.deadline).as_micros() as u64);
             self.stats.add_send(
@@ -391,8 +466,9 @@ impl Scheduler {
         self.queue.peek().map(|Reverse(entry)| entry.deadline)
     }
 
-    /// Applies one batch in order: clear, immediate send, or queue. Keeps going after an error and
-    /// returns the first one.
+    /// Applies one batch in order: clear, immediate send, or queue. Keeps going after a port
+    /// failure, which it collects; the `Err` is only for an error that is not about a port, and it
+    /// leaves the collected records for the next batch.
     pub fn send_batch(
         &mut self,
         messages: Vec<OutMessage>,
@@ -400,7 +476,7 @@ impl Scheduler {
         mono: &MonoClock,
         clock: &mut dyn FnMut() -> Instant,
         sink: &mut dyn Sink,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<PortFailure>, String> {
         // A due entry must go out before anything in this batch, or a new note-on can overtake the
         // note-off it was meant to follow. Its samples land in `wake` and `send`, like any drain.
         self.drain_due(now, &mut *clock, &mut *sink);
@@ -414,7 +490,7 @@ impl Scheduler {
                 // Untimed: pad previews, file-protocol sends, an explicit clear. Never a lateness
                 // sample, since they are meant to go out at once.
                 if let Err(error) = sink.send(&message.id, &message.bytes) {
-                    failure.get_or_insert(error);
+                    self.record_failure(&message.id, error);
                 }
                 continue;
             };
@@ -425,7 +501,7 @@ impl Scheduler {
                         now.saturating_duration_since(at).as_micros() as u64,
                     );
                     if let Err(error) = sink.send(&message.id, &message.bytes) {
-                        failure.get_or_insert(error);
+                        self.record_failure(&message.id, error);
                     }
                 }
                 Ok(at) => {
@@ -443,7 +519,10 @@ impl Scheduler {
                 }
             }
         }
-        failure.map_or(Ok(()), Err)
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(std::mem::take(&mut self.failures)),
+        }
     }
 
     pub fn add_ipc(&mut self, late_us: u64) {
@@ -484,7 +563,7 @@ mod tests {
     }
 
     impl Sink for FakeSink {
-        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), SinkError> {
             self.sent.push((id.to_string(), bytes.to_vec()));
             Ok(())
         }
@@ -497,9 +576,49 @@ mod tests {
     }
 
     impl Sink for FailingSink {
-        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), SinkError> {
             if self.fail_ids.contains(&id) {
-                return Err(format!("output {id} is not open"));
+                return Err(SinkError::NotOpen);
+            }
+            self.sent.push((id.to_string(), bytes.to_vec()));
+            Ok(())
+        }
+    }
+
+    /// Records the sends it accepts and fails the ids in `plan` with the next error in their list,
+    /// repeating the last one. One plan per failing id, so a batch can fail the same id twice with
+    /// different texts.
+    struct ScriptedSink {
+        sent: Vec<(String, Vec<u8>)>,
+        plan: Vec<(&'static str, Vec<SinkError>)>,
+        served: Vec<usize>,
+    }
+
+    impl ScriptedSink {
+        fn new(plan: Vec<(&'static str, Vec<SinkError>)>) -> Self {
+            let served = vec![0; plan.len()];
+            Self {
+                sent: Vec::new(),
+                plan,
+                served,
+            }
+        }
+    }
+
+    impl Sink for ScriptedSink {
+        fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), SinkError> {
+            for (index, (planned_id, errors)) in self.plan.iter().enumerate() {
+                if *planned_id != id {
+                    continue;
+                }
+                let served = self.served[index];
+                self.served[index] += 1;
+                let error = errors
+                    .get(served)
+                    .or_else(|| errors.last())
+                    .expect("a scripted error")
+                    .clone();
+                return Err(error);
             }
             self.sent.push((id.to_string(), bytes.to_vec()));
             Ok(())
@@ -774,6 +893,18 @@ mod tests {
 
         assert_eq!(sink.sent, vec![("open".to_string(), vec![0x02])]);
         assert_eq!(scheduler.next_deadline(), None);
+        // The failure is reported now; 33's rule that the drain keeps going past it stands.
+        assert_eq!(
+            scheduler
+                .send_batch(vec![], now, &clock, &mut Instant::now, &mut sink)
+                .unwrap(),
+            vec![PortFailure {
+                id: "missing".to_string(),
+                kind: FailureKind::NotOpen,
+                error: "MIDI output is not open".to_string(),
+                count: 1,
+            }]
+        );
     }
 
     #[test]
@@ -831,7 +962,7 @@ mod tests {
     }
 
     #[test]
-    fn an_immediate_send_error_does_not_stop_the_batch() {
+    fn an_immediate_send_error_does_not_stop_the_batch_and_is_reported() {
         let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FailingSink {
@@ -839,7 +970,7 @@ mod tests {
             fail_ids: vec!["b"],
         };
 
-        let error = scheduler
+        let failures = scheduler
             .send_batch(
                 vec![
                     msg("a", 0x01, None),
@@ -851,12 +982,236 @@ mod tests {
                 &mut Instant::now,
                 &mut sink,
             )
-            .unwrap_err();
+            .unwrap();
 
-        assert!(!error.is_empty());
+        assert_eq!(
+            failures,
+            vec![PortFailure {
+                id: "b".to_string(),
+                kind: FailureKind::NotOpen,
+                error: "MIDI output is not open".to_string(),
+                count: 1,
+            }]
+        );
         assert_eq!(
             sink.sent,
             vec![("a".to_string(), vec![0x01]), ("c".to_string(), vec![0x03])]
+        );
+    }
+
+    #[test]
+    fn failures_are_grouped_by_id_and_kind_in_first_seen_order() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = ScriptedSink::new(vec![
+            (
+                "b",
+                vec![
+                    SinkError::Send("first".to_string()),
+                    SinkError::Send("second".to_string()),
+                ],
+            ),
+            ("c", vec![SinkError::NotOpen]),
+        ]);
+
+        let failures = scheduler
+            .send_batch(
+                vec![
+                    msg("b", 0x01, None),
+                    msg("b", 0x02, None),
+                    msg("c", 0x03, None),
+                ],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        assert_eq!(
+            failures,
+            vec![
+                PortFailure {
+                    id: "b".to_string(),
+                    kind: FailureKind::Send,
+                    error: "first".to_string(),
+                    count: 2,
+                },
+                PortFailure {
+                    id: "c".to_string(),
+                    kind: FailureKind::NotOpen,
+                    error: "MIDI output is not open".to_string(),
+                    count: 1,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_drained_failure_reaches_the_next_batch_and_empties_the_collector() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FailingSink {
+            sent: Vec::new(),
+            fail_ids: vec!["b"],
+        };
+        scheduler
+            .send_batch(
+                vec![msg("b", 0x01, Some(NOW_US + 10_000.0))],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        // `drain_due` returns nothing to its caller: the failure waits in the scheduler.
+        scheduler.drain_due(
+            now + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
+
+        assert_eq!(
+            scheduler
+                .send_batch(vec![], now, &clock, &mut Instant::now, &mut sink)
+                .unwrap(),
+            vec![PortFailure {
+                id: "b".to_string(),
+                kind: FailureKind::NotOpen,
+                error: "MIDI output is not open".to_string(),
+                count: 1,
+            }]
+        );
+        assert_eq!(
+            scheduler
+                .send_batch(vec![], now, &clock, &mut Instant::now, &mut sink)
+                .unwrap(),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn forget_failures_drops_only_that_ids_records() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FailingSink {
+            sent: Vec::new(),
+            fail_ids: vec!["b", "c"],
+        };
+        scheduler
+            .send_batch(
+                vec![msg("b", 0x01, Some(NOW_US + 10_000.0))],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+        scheduler
+            .send_batch(
+                vec![msg("c", 0x02, Some(NOW_US + 10_000.0))],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+        scheduler.drain_due(
+            now + Duration::from_millis(100),
+            &mut Instant::now,
+            &mut sink,
+        );
+
+        scheduler.forget_failures("b");
+
+        assert_eq!(
+            scheduler
+                .send_batch(vec![], now, &clock, &mut Instant::now, &mut sink)
+                .unwrap(),
+            vec![PortFailure {
+                id: "c".to_string(),
+                kind: FailureKind::NotOpen,
+                error: "MIDI output is not open".to_string(),
+                count: 1,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bad_deadline_keeps_the_failures_for_the_next_batch() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FailingSink {
+            sent: Vec::new(),
+            fail_ids: vec!["b"],
+        };
+
+        let error = scheduler
+            .send_batch(
+                vec![msg("b", 0x01, None), msg("late", 0x02, Some(1e308))],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap_err();
+        assert!(!error.is_empty());
+
+        assert_eq!(
+            scheduler
+                .send_batch(vec![], now, &clock, &mut Instant::now, &mut sink)
+                .unwrap(),
+            vec![PortFailure {
+                id: "b".to_string(),
+                kind: FailureKind::NotOpen,
+                error: "MIDI output is not open".to_string(),
+                count: 1,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_failure_count_saturates_instead_of_overflowing() {
+        let mut scheduler = Scheduler::default();
+
+        scheduler.record_failure("b", SinkError::Send("x".to_string()));
+        scheduler.failures[0].count = u64::MAX;
+        scheduler.record_failure("b", SinkError::Send("y".to_string()));
+
+        assert_eq!(scheduler.failures.len(), 1);
+        assert_eq!(scheduler.failures[0].count, u64::MAX);
+        assert_eq!(scheduler.failures[0].error, "x");
+    }
+
+    #[test]
+    fn immediate_failures_are_reported_per_port_and_the_rest_still_sends() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = ScriptedSink::new(vec![("b", vec![SinkError::Send("x".to_string())])]);
+
+        let failures = scheduler
+            .send_batch(
+                vec![msg("a", 0x01, None), msg("b", 0x02, None), msg("a", 0x03, None)],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        assert_eq!(
+            sink.sent,
+            vec![("a".to_string(), vec![0x01]), ("a".to_string(), vec![0x03])]
+        );
+        assert_eq!(
+            failures,
+            vec![PortFailure {
+                id: "b".to_string(),
+                kind: FailureKind::Send,
+                error: "x".to_string(),
+                count: 1,
+            }]
         );
     }
 

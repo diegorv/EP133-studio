@@ -19,6 +19,15 @@ export interface PortList {
   outputs: PortInfo[];
 }
 
+/** One port failure recorded by Rust and returned in `midi_send`'s receipt. */
+export interface PortFailure {
+  id: string;
+  /** `notOpen` is a close race or an id that was never opened; `send` is the connection's error. */
+  kind: "send" | "notOpen";
+  error: string;
+  count: number;
+}
+
 export interface PortSource {
   /** Called by every requestMIDIAccess. Resolves once `apply` has seen a current list. */
   sync(apply: (list: PortList) => void): Promise<void>;
@@ -59,10 +68,13 @@ export function createWebMidi(deps: WebMidiDeps): WebMidi {
     offset,
     log: deps.log,
     pendingOpen: (id) => native.pendingOpen("output", id),
+    // The registry owns the disconnect: it has the descriptors, the accesses and the hold.
+    onSendFailure: (failure) => registry.applySendFailure(failure),
   });
   const registry = createPortRegistry({
     invoke: deps.invoke,
     createChannel: deps.createChannel,
+    clock: deps.clock,
     log: deps.log,
     queue,
     native,

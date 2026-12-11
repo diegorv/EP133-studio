@@ -1,9 +1,12 @@
-import type { Invoke, PortList } from "./create-web-midi";
+import type { Invoke, PortFailure, PortList } from "./create-web-midi";
 import type { SendQueue } from "./send-queue";
 
 export type PortType = "input" | "output";
 export type PortState = "connected" | "disconnected";
 export type PortConnection = "open" | "closed" | "pending";
+
+/** How long a send failure keeps an output disconnected while a list still shows it: two polls. */
+export const SEND_FAILURE_HOLD_MS = 2000;
 
 /** The text of an invoke or port-source failure, for a DOMException message. */
 export function describeError(error: unknown): string {
@@ -13,6 +16,8 @@ export function describeError(error: unknown): string {
 export interface PortRegistryDeps {
   invoke: Invoke;
   createChannel(): { onmessage: (bytes: number[]) => void };
+  /** The page's monotonic clock in milliseconds, for the send-failure hold. */
+  clock: { now(): number };
   log(message: string): void;
   queue: SendQueue;
   native: NativeConnections;
@@ -267,6 +272,8 @@ export abstract class MidiPort extends EventTarget {
   #wanted = false;
   #holding = false;
   #opening: Promise<this> | undefined;
+  /** The first throw after a disconnect is logged, so a dead port cannot fill the log. */
+  #throwLogged = false;
   #returning?: {
     promise: Promise<MidiPort>;
     resolve: (port: MidiPort) => void;
@@ -354,6 +361,15 @@ export abstract class MidiPort extends EventTarget {
   /** The port list dropped this id: an open object becomes pending, keeping its reference. */
   prepareForDisconnect(): void {
     if (this.connection === "open") this.connection = "pending";
+    // A send that throws on the new disconnect is evidence for the log, once.
+    this.#throwLogged = false;
+  }
+
+  /** True for the first throw of a disconnect, false for the ones that follow it. */
+  protected firstThrowAfterDisconnect(): boolean {
+    if (this.#throwLogged) return false;
+    this.#throwLogged = true;
+    return true;
   }
 
   /**
@@ -480,6 +496,11 @@ export class MidiOutputPort extends MidiPort {
       throw new DOMException("SysEx is not enabled for this MIDI access", "NotAllowedError");
     }
     if (this.state !== "connected") {
+      // The Studio swallows this throw, so its first occurrence is the only evidence a port
+      // died mid-stream. Later throws on the same disconnect stay silent.
+      if (this.firstThrowAfterDisconnect()) {
+        this.deps.log(`output send rejected id=${this.id}: port disconnected`);
+      }
       throw new DOMException("MIDI port is disconnected", "InvalidStateError");
     }
     if (this.connection === "closed") void this.open().catch(() => {});
@@ -540,6 +561,8 @@ export interface PortRegistry {
   native: NativeConnections;
   registerAccess(access: MidiAccess): void;
   applyPortList(list: PortList): void;
+  /** Applies one `midi_send` failure record: a `send` kind disconnects a connected output. */
+  applySendFailure(failure: PortFailure): void;
 }
 
 export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
@@ -548,11 +571,44 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
   // Weak refs: an access the caller dropped must be collectable, and a dead ref is
   // pruned on the next list.
   const accesses = new Set<WeakRef<MidiAccess>>();
+  // A send failure's hold, as an expiry on the page's clock. While it runs, a list that
+  // still shows the id changes nothing for it, so one failed send cannot flap the port
+  // back on the next poll.
+  const holdUntil = new Map<string, number>();
+
+  const liveAccesses = (): MidiAccess[] => {
+    const live: MidiAccess[] = [];
+    for (const ref of accesses) {
+      const access = ref.deref();
+      if (access) live.push(access);
+      else accesses.delete(ref);
+    }
+    return live;
+  };
 
   const dispatch = (port: MidiPort, target: EventTarget): void => {
     const event = new Event("statechange") as PortStateChangeEvent;
     event.port = port;
     target.dispatchEvent(event);
+  };
+
+  // The same transition a list's disappearance makes, for one output id: maps first, then
+  // open objects to pending, then each object's event on the object and on its access.
+  const markOutputFailed = (descriptor: PortDescriptor): void => {
+    const { id, type } = descriptor;
+    descriptor.state = "disconnected";
+    descriptor.generation += 1;
+    holdUntil.set(`${type}:${id}`, deps.clock.now() + SEND_FAILURE_HOLD_MS);
+    deps.log(`port ${type} failed id=${id} name="${descriptor.name}"`);
+    const live = liveAccesses();
+    for (const access of live) access.refresh(ports.values(), deps);
+    for (const access of live) access.portFor(type, id)?.prepareForDisconnect();
+    for (const access of live) {
+      const port = access.portFor(type, id);
+      if (!port) continue;
+      dispatch(port, port);
+      dispatch(port, access);
+    }
   };
 
   interface ReturnEntry {
@@ -614,6 +670,13 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
           deps.log(`port ${type} appeared id=${id} name="${name}"`);
           continue;
         }
+        // A send failure's hold overrides a list that still shows the id: no event, no log,
+        // no state change. A list without the id ends the hold instead, below.
+        const held = holdUntil.get(key);
+        if (held !== undefined) {
+          if (descriptor.state !== "connected" && deps.clock.now() < held) continue;
+          holdUntil.delete(key);
+        }
         if (descriptor.name !== name) {
           deps.log(`port ${type} renamed id=${id} name="${descriptor.name}" -> "${name}"`);
           descriptor.name = name;
@@ -631,20 +694,17 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
     applyType("output", list.outputs);
 
     for (const [key, descriptor] of ports) {
-      if (!seen.has(key) && descriptor.state === "connected") {
-        descriptor.state = "disconnected";
-        descriptor.generation += 1;
-        changed.push(descriptor);
-        deps.log(`port ${descriptor.type} disappeared id=${descriptor.id} name="${descriptor.name}"`);
-      }
+      if (seen.has(key)) continue;
+      // The port is gone from the list: an ordinary vanished port, no longer held.
+      holdUntil.delete(key);
+      if (descriptor.state !== "connected") continue;
+      descriptor.state = "disconnected";
+      descriptor.generation += 1;
+      changed.push(descriptor);
+      deps.log(`port ${descriptor.type} disappeared id=${descriptor.id} name="${descriptor.name}"`);
     }
 
-    const live: MidiAccess[] = [];
-    for (const ref of accesses) {
-      const access = ref.deref();
-      if (access) live.push(access);
-      else accesses.delete(ref);
-    }
+    const live = liveAccesses();
 
     for (const access of live) access.refresh(ports.values(), deps);
 
@@ -704,5 +764,20 @@ export function createPortRegistry(deps: PortRegistryDeps): PortRegistry {
       accesses.add(new WeakRef(access));
     },
     applyPortList,
+    applySendFailure(failure) {
+      // A notOpen record comes from a close racing an in-flight batch or an id that was never
+      // opened, not from the device: it is evidence, not a disconnect.
+      if (failure.kind !== "send") return;
+      const key = `output:${failure.id}`;
+      const descriptor = ports.get(key);
+      if (!descriptor) return;
+      if (descriptor.state !== "connected") {
+        // A held port stays disconnected and its hold restarts; one the list already dropped
+        // is an ordinary vanished port and stays gone until a list returns it.
+        if (holdUntil.has(key)) holdUntil.set(key, deps.clock.now() + SEND_FAILURE_HOLD_MS);
+        return;
+      }
+      markOutputFailed(descriptor);
+    },
   };
 }
