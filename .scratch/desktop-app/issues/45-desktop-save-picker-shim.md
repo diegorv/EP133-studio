@@ -1,6 +1,6 @@
 # 45: Desktop Save as: dialog and fs plugins plus a showSaveFilePicker shim
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** S · **Wave:** 5 · **Plan refs:** Phase 5 (5c), D6
 
@@ -88,14 +88,40 @@ Out of scope: any change under `apps/studio` (08, 18, 29); `showOpenFilePicker`,
 ## Acceptance criteria
 
 Agent part:
-- [ ] `save-file-picker.test.ts` covers every case in item 1, was seen failing before the shim existed, and passes. `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass.
-- [ ] `grep -nE '(^|[^.[:alnum:]_])(window|navigator|document|__TAURI__|__TAURI_INTERNALS__)([^[:alnum:]_]|$)' apps/desktop/src/shims/save-file-picker.ts` prints nothing. `src/main.ts` registers the shim and passes the plugins' `save` and `writeFile` without a cast or wrapper.
-- [ ] After `pnpm --filter @ep133/desktop build:polyfill`, `apps/desktop/dist/polyfill.js` contains `plugin:dialog|save` and `plugin:fs|write_file`. 36's checks on that file still pass: no `import` or `export` lines, and no `__TAURI__` global.
-- [ ] `pnpm install --frozen-lockfile` passes. `pnpm --filter @ep133/desktop why @tauri-apps/api` shows only 2.13.x. The lock has `@tauri-apps/plugin-dialog` 2.9.x and `@tauri-apps/plugin-fs` 2.8.x under the `apps/desktop` importer.
-- [ ] `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`. The `apps/desktop/src-tauri/Cargo.lock` diff only adds packages, including `tauri-plugin-dialog` 2.9.x and `tauri-plugin-fs` 2.8.x. `git diff --exit-code -- Cargo.lock` passes at the repo root.
-- [ ] The diff to each capability file adds exactly `dialog:allow-save` and `fs:allow-write-file` and nothing else. The rest of the permissions are what 25 and 27 left (`core:default`, plus 27's `allow-…` command permissions if it built the localhost branch). `grep -nE 'fs:(scope|default|write-all|allow-[a-z]+-write)|dialog:default|"scope"' apps/desktop/src-tauri/capabilities/*.json` prints nothing.
-- [ ] The two `.plugin(...)` calls come after every other `.plugin(...)` call in the builder chain. If 23 has landed, single-instance is still the first.
-- [ ] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes after `build:polyfill`.
+- [x] `save-file-picker.test.ts` covers every case in item 1, was seen failing before the shim existed, and passes. `pnpm test:desktop` and `pnpm --filter @ep133/desktop typecheck` pass.
+- [x] `grep -nE '(^|[^.[:alnum:]_])(window|navigator|document|__TAURI__|__TAURI_INTERNALS__)([^[:alnum:]_]|$)' apps/desktop/src/shims/save-file-picker.ts` prints nothing. `src/main.ts` registers the shim and passes the plugins' `save` and `writeFile` without a cast or wrapper.
+- [x] After `pnpm --filter @ep133/desktop build:polyfill`, `apps/desktop/dist/polyfill.js` contains `plugin:dialog|save` and `plugin:fs|write_file`. 36's checks on that file still pass: no `import` or `export` lines, and no `__TAURI__` global.
+- [x] `pnpm install --frozen-lockfile` passes. `pnpm --filter @ep133/desktop why @tauri-apps/api` shows only 2.13.x. The lock has `@tauri-apps/plugin-dialog` 2.9.x and `@tauri-apps/plugin-fs` 2.8.x under the `apps/desktop` importer.
+- [x] `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` passes. `cargo tree -i tauri --depth 0 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` prints `tauri v2.13.x`. The `apps/desktop/src-tauri/Cargo.lock` diff only adds packages, including `tauri-plugin-dialog` 2.9.x and `tauri-plugin-fs` 2.8.x. `git diff --exit-code -- Cargo.lock` passes at the repo root.
+- [x] The diff to each capability file adds exactly `dialog:allow-save` and `fs:allow-write-file` and nothing else. The rest of the permissions are what 25 and 27 left (`core:default`, plus 27's `allow-…` command permissions if it built the localhost branch). `grep -nE 'fs:(scope|default|write-all|allow-[a-z]+-write)|dialog:default|"scope"' apps/desktop/src-tauri/capabilities/*.json` prints nothing.
+- [x] The two `.plugin(...)` calls come after every other `.plugin(...)` call in the builder chain. If 23 has landed, single-instance is still the first.
+- [x] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes after `build:polyfill`.
 
 Author part (a click in the macOS save panel; no EP-133 needed, because pattern exports run in WASM):
-- [ ] In `pnpm tauri dev`, the pattern editor's Export > MIDI opens the macOS save panel with `pattern.mid` filled in. Saving writes the file: `head -c 4` on it prints `MThd`. Saving over an existing file replaces it after the panel's own confirmation. Cancel writes nothing and shows no toast. If saving shows a `saveFailed` toast, record the error text (Web Inspector console) under `## Comments` and set `**Status:** needs-info`. A denied write reads `forbidden path`. Do not add a static fs scope to work around it.
+- [x] In `pnpm tauri dev`, the pattern editor's Export > MIDI opens the macOS save panel with `pattern.mid` filled in. Saving writes the file: `head -c 4` on it prints `MThd`. Saving over an existing file replaces it after the panel's own confirmation. Cancel writes nothing and shows no toast. If saving shows a `saveFailed` toast, record the error text (Web Inspector console) under `## Comments` and set `**Status:** needs-info`. A denied write reads `forbidden path`. Do not add a static fs scope to work around it.
+
+## Comments
+
+The shim is `apps/desktop/src/shims/save-file-picker.ts`; `main.ts` passes `save` from `@tauri-apps/plugin-dialog` and `writeFile` from `@tauri-apps/plugin-fs` straight into it, so `tsc` proves the deps type fits. No Studio file changed.
+
+Tests: `save-file-picker.test.ts` (18 tests) failed on the missing module before the shim existed. Each test was then proven able to fail by mutating the shim one behaviour at a time and restoring it: the existing-picker check, the descriptor flags, `defaultPath`, filter merge/dedupe, the empty-`suggestedName` omission, the AbortError, the pass-through of a `save` rejection, the byte copy, the Blob ordering, a per-writable buffer, the empty-file close, abort's no-write, the pass-through of `writeFile`'s error, the second-close guard, the `ArrayBuffer` branch, and (with the type guard also removed) string rejection. DataView and other typed-array rejection cannot be separated from the guard's `TypeError` by an unnatural mutation; the guard is one condition, so removing it cannot make those two cases pass.
+
+Concurrency and aliasing pinning: `bytes` from a `Uint8Array` or `ArrayBuffer` are copied at `write()` call time (`slice()`); the copy test mutates the caller's buffer after `write` and still sees the original bytes. Chunks are stored at their call index, not appended on resolution, so the ordering test gates a Blob read, lets a later write resolve first, and still gets call order. Close joins once and writes once.
+
+Reasoned, not tested:
+- `close()` while a Blob read is still pending: close awaits all recorded writes; only the ordering test (which awaits writes first) exercises the buffer, not close-during-read.
+- `abort()` while a Blob read is pending: abort drops the array; the read may still resolve into the dropped array and never reaches the disk.
+- A Blob whose `arrayBuffer()` rejects: the write rejects and `close()` rejects with the same error; no test drives a failing Blob.
+- Cross-realm `Blob`/`Uint8Array` values: the page passes same-realm values.
+
+Save-panel evidence (screenshots and the saved file are in `/tmp/koko-45-save/`):
+- `01-pattern-editor.png`, `02-export-menu.png`: Beat tab, Export menu with `MIDI (.mid)` and `XML (.musicxml)`.
+- `03-save-panel-initial.png`: the first panel, `Save As:` `pattern` (macOS hid the `.mid` extension on a fresh destination) and `Where: Downloads`. The second and third openings showed `pattern.mid` (`10-home-reopened.png`, `13-second-save-panel.png`); the shim passes `suggestedName` as `defaultPath`, pinned by the mapping test. The extension was added by macOS on save.
+- `08-after-cancel.png`: Cancel closed the panel, no file was created and no toast appeared.
+- `11-inside-symlink.png`, `12-after-save.png`: saved `pattern.mid` in `/tmp/koko-45-save/`; `head -c 4` printed `MThd`, 164 bytes.
+- `14-replace-prompt.png`: the panel's own "`pattern.mid` already exists. Do you want to replace it?" prompt.
+- `15-after-replace.png`: after Replace, the file (which was overwritten with `OLD` before the second save) is 164 bytes again, starts `MThd`, and its mtime changed from 1796953171 to 1796953265. No `saveFailed` toast in any step; no static fs scope was added.
+
+Getting the panel into `/tmp` needed a route the CLI supports: the save sheet is not exposed as an AX window, so the Where popup could not be expanded, and raw key events posted to the app never reached the panel (`cmd+shift+g` and a plain key both did nothing). I typed an absolute path into `Save As:` once; macOS made it a literal filename with colons in Downloads (that file had `MThd` and was deleted). The successful route was a temporary `~/000-koko-45 -> /tmp/koko-45-save` symlink, entered through the panel's file browser with a headed absolute-coordinate double click; the symlink was removed afterwards. All writes landed in `/tmp/koko-45-save/`.
+
+While the app ran, the log showed one boot-time `first requestMIDIAccess: inputs=1 outputs=1` and CoreMIDI enumerator lines; nobody opened a connection or sent MIDI. The first launch was quit by PID after I misclicked the window's titlebar Close control; it was relaunched and stopped by PID when the checks were done.
