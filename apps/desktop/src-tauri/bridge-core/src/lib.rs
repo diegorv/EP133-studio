@@ -130,7 +130,7 @@ pub struct SeriesSet {
     send: HistogramSnapshot,
     /// Scheduled time already passed when a batch arrived, measured in Rust.
     late_on_arrival: HistogramSnapshot,
-    /// Page to Rust, one way: batch sentMs to command start.
+    /// Page to Rust, one way: batch sentUs to command start.
     ipc: HistogramSnapshot,
 }
 

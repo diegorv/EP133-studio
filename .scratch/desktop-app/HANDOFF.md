@@ -4,7 +4,7 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 37 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 45, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- 38 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 45, 46, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
 - **Agents may launch the app and use the EP-133.** The author ruled on the incident below: the device is free and fully backed up, and agents may connect, send and drive the window with the `agent-desktop` CLI (`agent-desktop skills get desktop` is its guide; a click on a combobox needs `--headed`). Changing what is stored on the device (uploads, deletes, project edits) still needs a reason in the ticket.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
@@ -46,7 +46,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36, 44 and 45 passed first time.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36, 44, 45 and 46 passed first time.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -60,14 +60,13 @@ The pattern: the implementer follows a precise spec faithfully and reports hones
 
 ## The queue
 
-Two tickets remain, 46 then 50, both Rust and serialised because they share `main.rs` and the Cargo files:
+One ticket remains, 50, which shares `main.rs`, the Cargo files and the pump in `send-queue.ts` with 46:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
-| 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
 | 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
 
-Order: 46, then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 the save picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
+Since 46, the wire is `deadlineUs`/`sentUs` with `deny_unknown_fields` on `OutMessage`, `midi_send` returns `{ nowUs }`, and the pump captures a batch before it awaits the clock-offset estimate (awaiting first breaks 35's open-gate tests). 46's review: only the "offset above the receipt bound" direction of the discrepancy check is tested; the other direction survives a mutation. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 the save picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 
