@@ -4,7 +4,7 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 38 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 45, 46, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- 39 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 45, 46, 49, 50, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
 - **Agents may launch the app and use the EP-133.** The author ruled on the incident below: the device is free and fully backed up, and agents may connect, send and drive the window with the `agent-desktop` CLI (`agent-desktop skills get desktop` is its guide; a click on a combobox needs `--headed`). Changing what is stored on the device (uploads, deletes, project edits) still needs a reason in the ticket.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
@@ -46,7 +46,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36, 44, 45 and 46 passed first time.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36, 44, 45, 46 and 50 passed first time.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -60,18 +60,18 @@ The pattern: the implementer follows a precise spec faithfully and reports hones
 
 ## The queue
 
-One ticket remains, 50, which shares `main.rs`, the Cargo files and the pump in `send-queue.ts` with 46:
+No agent-ready ticket remains. Everything left waits for a hardware result or the author.
 
-| Ticket | Blocked by | Inherited notes |
-|---|---|---|
-| 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
+Notes for the tickets that touch this code next:
 
-Since 46, the wire is `deadlineUs`/`sentUs` with `deny_unknown_fields` on `OutMessage`, `midi_send` returns `{ nowUs }`, and the pump captures a batch before it awaits the clock-offset estimate (awaiting first breaks 35's open-gate tests). 46's review: only the "offset above the receipt bound" direction of the discrepancy check is tested; the other direction survives a mutation. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 the save picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
+- Since 46, the wire is `deadlineUs`/`sentUs` with `deny_unknown_fields` on `OutMessage`, and the pump captures a batch before it awaits the clock-offset estimate (awaiting first breaks 35's open-gate tests). 46's review: only the "offset above the receipt bound" direction of the discrepancy check is tested.
+- Since 50, `midi_send` returns `{ nowUs, failures: [{ id, kind: "send" | "notOpen", error, count }] }`. A `send` record marks the output disconnected with a 2 s hold (the ticket's Option A). 50's review, for 55 (which rewrites the drain loop): a failure in a late-arriving timed batch is recorded, but no test pins it (`bridge-core/src/lib.rs`, the `send_batch` path). A stale `send` record can mark a port that the poll dropped and re-listed within one round trip; it recovers after the hold.
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 
 ## With the author
 
+- **Device smoke run for 46 and 50, with the EP-133 on**: 50's smoke run found no device attached. In `pnpm tauri dev`, connect to the EP-133, play a pattern for 15 s: `timing` lines with `send n>0`, exactly one `clock offset=` line, and no `output send failed`, `midi_send failed` or `midi_send returned an unexpected result` line. Then unplug it while a pattern plays (54 HC-16, 57 step 3): look for `output send failed` and `output send rejected id=…: port disconnected`, which also answers whether `MIDISend` fails for an unplugged destination.
 - **CI has never run on the remote.** The "Author part" of 02 and 14: push a `feat/desktop-*` branch and check that both jobs are green, that the `tauri-build` log has no `Running beforeBuildCommand` line, and that the bundle lands in the default path. Ticket 42, the deliberately red test, is also the author's.
 - **Ticket 17** has one unticked manual check, in Chrome with the EP-133 connected.
 - **Hardware sessions**, as the author grouped them: 26 (no device, unblocked now); 19 and 20; 40, 41 and 43; then 52, 51, 38, 54 and 57. The answers the author gave to each run's open questions are under `## Comments` in those tickets.

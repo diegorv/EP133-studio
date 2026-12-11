@@ -1,7 +1,7 @@
 import type { Invoke } from "./create-web-midi";
 import { describeError } from "./ports";
 
-/** WebKit floors performance.now() to whole milliseconds. */
+/** WebKit floors the page clock to whole milliseconds. */
 export const CLOCK_RESOLUTION_MS = 1;
 /** Round trips in one estimate, one at a time: slow ones widen the bound instead of moving it. */
 export const CLOCK_SAMPLES = 8;
