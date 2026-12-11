@@ -1,5 +1,5 @@
 import type { ClockOffset } from "./clock-offset";
-import type { Invoke } from "./create-web-midi";
+import type { Invoke, PortFailure } from "./create-web-midi";
 import { describeError } from "./ports";
 
 type QueuedBase =
@@ -20,6 +20,29 @@ export interface SendQueueDeps {
   log(message: string): void;
   /** The native output open in flight for an id, if any. */
   pendingOpen?(id: string): Promise<void> | undefined;
+  /** Called for each valid failure record, after its log line. */
+  onSendFailure?(failure: PortFailure): void;
+}
+
+const isFailureKind = (kind: unknown): kind is PortFailure["kind"] =>
+  kind === "send" || kind === "notOpen";
+
+// The receipt comes through `invoke`, which returns `unknown`: a result without a `failures`
+// array of records is not one this page understands. Checking the whole array keeps a
+// half-valid receipt from marking a port on a field the page cannot read.
+function readFailures(receipt: unknown): PortFailure[] | undefined {
+  if (typeof receipt !== "object" || receipt === null) return undefined;
+  const { failures } = receipt as { failures?: unknown };
+  if (!Array.isArray(failures)) return undefined;
+  const records: PortFailure[] = [];
+  for (const value of failures) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { id, kind, error, count } = value as Record<string, unknown>;
+    if (typeof id !== "string" || !isFailureKind(kind)) return undefined;
+    if (typeof error !== "string" || typeof count !== "number") return undefined;
+    records.push({ id, kind, error, count });
+  }
+  return records;
 }
 
 // One queue for every output. Each batch is a single midi_send, and the next batch
@@ -31,6 +54,7 @@ export function createSendQueue({
   offset,
   log,
   pendingOpen,
+  onSendFailure,
 }: SendQueueDeps): SendQueue {
   let queue: QueuedMessage[] = [];
   let pumping = false;
@@ -94,6 +118,19 @@ export function createSendQueue({
           sentUs: t0 * 1000 + offsetUs,
         })) as { nowUs?: unknown } | undefined;
         if (typeof receipt?.nowUs === "number") offset.sample(t0, clock.now(), receipt.nowUs);
+        const failures = readFailures(receipt);
+        if (!failures) {
+          log("midi_send returned an unexpected result");
+        } else {
+          // One line per record, then the mark: a `send` failure is evidence the port died.
+          for (const failure of failures) {
+            log(
+              `output send failed id=${failure.id} kind=${failure.kind} ` +
+                `count=${failure.count}: ${failure.error}`,
+            );
+            onSendFailure?.(failure);
+          }
+        }
       } catch (error) {
         log(`midi_send failed: ${String(error)}`);
       }

@@ -5,7 +5,7 @@
 mod midi_notifications;
 
 use bridge_core::{
-    summary_line, take_vanished, MonoClock, OutMessage, Scheduler, SendReceipt, Sink,
+    summary_line, take_vanished, MonoClock, OutMessage, Scheduler, SendReceipt, Sink, SinkError,
     StatsSnapshot,
 };
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
@@ -79,10 +79,12 @@ struct Outputs {
 struct Connections<'a>(&'a mut HashMap<String, MidiOutputConnection>);
 
 impl Sink for Connections<'_> {
-    fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+    fn send(&mut self, id: &str, bytes: &[u8]) -> Result<(), SinkError> {
         match self.0.get_mut(id) {
-            Some(connection) => connection.send(bytes).map_err(err),
-            None => Err("MIDI output is not open".to_string()),
+            Some(connection) => connection
+                .send(bytes)
+                .map_err(|error| SinkError::Send(error.to_string())),
+            None => Err(SinkError::NotOpen),
         }
     }
 }
@@ -206,7 +208,11 @@ fn midi_open_output(bridge: State<Bridge>, id: String) -> Result<(), String> {
     let output = new_output(&format!("open output {id}")).map_err(err)?;
     let port = output.find_port_by_id(&id).ok_or("MIDI output not found")?;
     let connection = output.connect(&port, "ep133-out").map_err(err)?;
-    bridge.outputs.0.lock().unwrap().open.insert(id, connection);
+    let mut outputs = bridge.outputs.0.lock().unwrap();
+    // Cleared with the insert, under the lock, so no drain can record a failure for the old
+    // connection between the two steps.
+    outputs.scheduler.forget_failures(&id);
+    outputs.open.insert(id, connection);
     Ok(())
 }
 
@@ -214,6 +220,7 @@ fn midi_open_output(bridge: State<Bridge>, id: String) -> Result<(), String> {
 fn midi_close_output(bridge: State<Bridge>, id: String) {
     let mut outputs = bridge.outputs.0.lock().unwrap();
     outputs.scheduler.clear(&id);
+    outputs.scheduler.forget_failures(&id);
     if let Some(connection) = outputs.open.remove(&id) {
         connection.close();
     }
@@ -226,7 +233,9 @@ fn midi_clock(bridge: State<Bridge>) -> u64 {
 }
 
 /// Sends a batch in order. Messages with a delay go to the scheduler thread. `sent_us` is the
-/// page's reading of this clock when it built the batch.
+/// page's reading of this clock when it built the batch. Port failures come back in the receipt:
+/// they are reports, not a command error, and scheduler-thread failures reach the page with the
+/// next successful send.
 #[tauri::command]
 fn midi_send(
     bridge: State<Bridge>,
@@ -243,8 +252,9 @@ fn midi_send(
         scheduler.send_batch(messages, now, &bridge.clock, &mut Instant::now, &mut sink)
     };
     wake.notify_one();
-    result.map(|()| SendReceipt {
+    result.map(|failures| SendReceipt {
         now_us: bridge.clock.micros(now),
+        failures,
     })
 }
 
@@ -444,12 +454,25 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{get_or_create, log_lines, scheduler_qos, SchedulerQos};
+    use super::{get_or_create, log_lines, scheduler_qos, Connections, SchedulerQos};
     #[cfg(target_os = "macos")]
     use super::set_user_interactive_qos;
+    use bridge_core::{Sink, SinkError};
     use std::cell::Cell;
+    use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::sync::Mutex;
+
+    /// The page must learn about a closed or unknown output through the receipt, so the newtype
+    /// maps a missing id to `NotOpen` without touching CoreMIDI: an empty map creates no client.
+    #[test]
+    fn the_connection_sink_reports_a_missing_id_as_not_open() {
+        let mut open = HashMap::new();
+        let mut sink = Connections(&mut open);
+
+        assert_eq!(sink.send("any-id", &[0x90, 60, 100]), Err(SinkError::NotOpen));
+        assert!(open.is_empty());
+    }
 
     #[test]
     fn a_second_call_reuses_the_created_enumerator() {

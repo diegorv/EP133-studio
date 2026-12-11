@@ -189,7 +189,8 @@ describe("createWebMidi clock estimate", () => {
     const h = harness({
       rust,
       initial: outputOnly,
-      respond: (command) => (command === "midi_send" ? { nowUs: rust.midiClock() } : undefined),
+      respond: (command) =>
+        command === "midi_send" ? { nowUs: rust.midiClock(), failures: [] } : undefined,
     });
     const access = await h.midi.requestMIDIAccess();
     const output = access.outputs.get("out1")!;
@@ -227,7 +228,10 @@ describe("createWebMidi clock estimate", () => {
           return rust.midiClock();
         }
         if (command === "midi_send") {
-          return { nowUs: rust.midiClock() + (contradict ? 5_000_000 : 0) };
+          return {
+            nowUs: rust.midiClock() + (contradict ? 5_000_000 : 0),
+            failures: [],
+          };
         }
         return undefined;
       },
@@ -264,7 +268,10 @@ describe("createWebMidi clock estimate", () => {
     const h = harness({
       rust,
       initial: outputOnly,
-      respond: (command) => (command === "midi_send" ? { nowUs: rust.midiClock() + 1000 } : undefined),
+      respond: (command) =>
+        command === "midi_send"
+          ? { nowUs: rust.midiClock() + 1000, failures: [] }
+          : undefined,
     });
     const access = await h.midi.requestMIDIAccess();
     const output = access.outputs.get("out1")!;
