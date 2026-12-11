@@ -4,7 +4,7 @@ For the session that continues the ticket pipeline in [README.md](README.md). It
 
 ## Where things stand
 
-- 36 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
+- 37 tickets are `done`: 01 to 18, 21 to 25, 28, 29, 32 to 36, 39, 44, 45, 49, 58, 59 and 60. Ticket 27 is `wontfix`, closed at its gate.
 - **Agents may launch the app and use the EP-133.** The author ruled on the incident below: the device is free and fully backed up, and agents may connect, send and drive the window with the `agent-desktop` CLI (`agent-desktop skills get desktop` is its guide; a click on a combobox needs `--headed`). Changing what is stored on the device (uploads, deletes, project edits) still needs a reason in the ticket.
 - The product was renamed to **koko.133studio**, identifier `com.diegorv.koko.133studio`, bundle `koko.133studio.app`. Tickets that are not `done` already use the new names. `done` tickets, `POC_REPORT.md`, `SPIKE_PROD_BUILD.md` and every `## Comments` section keep the old names on purpose: they record what was built and measured.
 - Nothing is in flight: no agent running, no ticket branch unmerged.
@@ -46,7 +46,7 @@ Each came from something that went wrong.
 
 ## What the reviews found
 
-Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36 and 44 passed first time.
+Seven tickets in a row passed their first review. Then four needed a fix round: 10, 13, 16 and 35. In the next wave, 32, 33, 34, 59 and 60 passed first time; 25 and 29 did not. Then 39 passed first time and 49 needed one fix round. 36, 44 and 45 passed first time.
 
 - **10**: a new parameter was inserted before an existing one of the same type, so two callers silently passed their timeout as the page index. It was in `worker.ts`, which no test can import.
 - **13**: a failed row of the probe was recorded with no follow-up and no owner.
@@ -60,15 +60,14 @@ The pattern: the implementer follows a precise spec faithfully and reports hones
 
 ## The queue
 
-Three tickets remain. In dependency order, with the Rust ones serialised because they share `main.rs` and the Cargo files:
+Two tickets remain, 46 then 50, both Rust and serialised because they share `main.rs` and the Cargo files:
 
 | Ticket | Blocked by | Inherited notes |
 |---|---|---|
-| 45 desktop Save as shim | 08, 36 | Implement exactly the subset declared in `apps/studio/src/save-file-picker.d.ts`. Touch the disk only at `close()`: the ADR relies on it. Since 29, backups call the picker synchronously inside the click and protect only after `close` resolves. |
 | 46 monotonic clock | 04, 21, 36 | The author decided 46 does not wait for the smoke run in 43. 33's `late_on_arrival` and `ipc` series are computed from `at_ms` and `sent_ms`; keep them in µs and working when the wire changes. |
 | 50 send failure reporting | 35, 46 | `drain_due` ignores sink errors today, and 33 pinned that it keeps draining past a failing output. Changing that is the point of 50, so update that test deliberately. 39 closes vanished connections, so sends to them fail with `NotOpen`; report those like any other failure. |
 
-Suggested order: 45, 46; then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 registers its picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
+Order: 46, then 50. Since 36, `apps/desktop/src/main.ts` is the polyfill entry and its `shims` list is where 44 registered the debug sink and 45 the save picker; plain `cargo build`/`cargo test` on `src-tauri` needs `pnpm --filter @ep133/desktop build:polyfill` first, and `tauri dev` has no watch on `apps/desktop/src` (restart it). 36's review found two untested edges in `bootstrap.ts`: `isSecureContext=` in the start line, and two `requestMIDIAccess` calls in flight before the first settles (only the first is logged).
 
 Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 48, 53 and 62 (run 41), 55 (run 52).
 
@@ -82,6 +81,7 @@ Eight tickets wait for a hardware result: 30 and 61 (run 19), 31 (run 20), 47, 4
 - **Boxes left for the author**: 33's playback check (connect to the EP-133 or an IAC bus, play 15 s, see `lateness window`/`session` lines every 5 s, the `bridge 5s:` line, and the `midi_stats` readout).
 - **For 41**: 34's `t` and `dt` are taken when the callback runs on the main run loop, so a busy main thread adds to both.
 - **For 52**: `send` reads the clock per entry; `wake` uses one `now` per drain by design. Entries drained at the start of `send_batch` count in both.
+- **For 51 (and any change to the save picker shim)**: 45's review found two edges no test pins, both correct in the code today. `close()` awaits pending `Blob` reads (`await Promise.all(this.pending)` in `apps/desktop/src/shims/save-file-picker.ts`); deleting that line passes all tests, and only a caller that does not await `write` before `close` would notice (`download.ts` awaits). The `ArrayBuffer` branch copies with `slice(0)`; dropping the copy also passes. `abort()` after a `close()` that is still waiting on a read does not stop the write, as in browsers. Agents drive the macOS save panel with `agent-desktop` only with difficulty: the sheet is not exposed as a window, so 45 reached `/tmp` through a temporary symlink in `~`.
 - **For 48**: 39 cleans up vanished connections with the listing it just made, after releasing the enumerator lock. Today `midi_ports` is the only caller, so nothing races it. Once 48's watcher thread also calls `list_ports`, a stale listing's cleanup can close a port the page just reopened from a newer listing. The window is small and goes away with 53; the fix, if needed, is to run `close_vanished` while still holding the enumerator lock (enumerator then outputs, enumerator then inputs; nothing takes them in the other order).
 - **For 62 (and any change to `ports.ts`)**: two narrow paths in 49's reopen, found by its second review and left as they are. (1) An object that called `open()` while disconnected holds no reference, so when a newer return joins a reopen that the port's earlier departure drops, the drop branch closes the shared open and the newer return opens again: an extra close and open, correct end state. 49's Comments say the close is a no-op in that case; that is only true for objects that held a reference. (2) Fixed: in that same case, a rejected fresh open used to leave an unhandled rejection and an object stuck `"pending"`, and `#settleReturn` now treats a throw from that `acquire` like a failed reopen (`opened = false`), pinned by a test in `reopen-returning-port.test.ts`. No test pins the catch's `#holding = false`: it only matters when a second object still holds a reference while that `acquire` fails. (3) Older than 49's fix, found by the same review: `close()` called during that `await acquire` sees `"pending"`, so its `#releaseHeld` releases a reference the object has not taken yet (another holder's, if any), and on success the code after the `await` sets the port `"open"` although the caller closed it.
 - **Log folder leftovers**: `koko.log` and three `koko.133studio_<date>.log` files from 25's runs before the name fix. The five-file cap does not count them, so they stay until deleted by hand.
