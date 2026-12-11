@@ -3,10 +3,11 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { createWebMidi, type PortList, type WebMidiDeps } from "../create-web-midi";
 import {
+  answerMidiClock,
   createFakeChannels,
-  createFakeClock,
   createFakeInvoke,
   createFakePortSource,
+  createFakeRustClock,
   flushMicrotasks,
   type Responder,
 } from "./fakes";
@@ -18,9 +19,9 @@ afterEach(() => {
 });
 
 function harness(options: { respond?: Responder; initial?: PortList } = {}) {
-  const fakeInvoke = createFakeInvoke(options.respond);
+  const fakeClock = createFakeRustClock();
+  const fakeInvoke = createFakeInvoke(answerMidiClock(fakeClock, options.respond));
   const channels = createFakeChannels();
-  const fakeClock = createFakeClock();
   const log = vi.fn();
   const portSource = createFakePortSource(options.initial);
   const deps: WebMidiDeps = {
@@ -93,7 +94,7 @@ describe("two accesses over one native connection", () => {
     bOutput.send([0xf0, 0x00, 0xf7]);
     await flushMicrotasks();
 
-    expect(sentBytes(h)).toEqual([{ id: "out1", bytes: [0xf0, 0x00, 0xf7], atMs: null }]);
+    expect(sentBytes(h)).toEqual([{ id: "out1", bytes: [0xf0, 0x00, 0xf7], deadlineUs: null }]);
 
     h.channels.channels[0]!.onmessage([0xf0, 0x01, 0xf7]);
     expect(received.map((message) => message.data)).toEqual([[0xf0, 0x01, 0xf7]]);
@@ -294,7 +295,7 @@ describe("two accesses over one native connection", () => {
 
     output.send([0x90, 60, 100]);
     await flushMicrotasks();
-    expect(sentBytes(h)).toEqual([{ id: "out1", bytes: [0x90, 60, 100], atMs: null }]);
+    expect(sentBytes(h)).toEqual([{ id: "out1", bytes: [0x90, 60, 100], deadlineUs: null }]);
 
     h.portSource.apply(empty);
     expect(output.state).toBe("disconnected");

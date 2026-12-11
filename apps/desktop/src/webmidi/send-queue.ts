@@ -1,3 +1,4 @@
+import type { ClockOffset } from "./clock-offset";
 import type { Invoke } from "./create-web-midi";
 import { describeError } from "./ports";
 
@@ -14,7 +15,8 @@ export interface SendQueue {
 
 export interface SendQueueDeps {
   invoke: Invoke;
-  clock: { now(): number; timeOrigin: number };
+  clock: { now(): number };
+  offset: ClockOffset;
   log(message: string): void;
   /** The native output open in flight for an id, if any. */
   pendingOpen?(id: string): Promise<void> | undefined;
@@ -26,19 +28,22 @@ export interface SendQueueDeps {
 export function createSendQueue({
   invoke,
   clock,
+  offset,
   log,
   pendingOpen,
 }: SendQueueDeps): SendQueue {
   let queue: QueuedMessage[] = [];
   let pumping = false;
 
-  const toMessage = (entry: QueuedMessage) =>
+  const toMessage = (entry: QueuedMessage, offsetUs: number) =>
     "clear" in entry
       ? { id: entry.id, clear: true }
       : {
           id: entry.id,
           bytes: entry.bytes,
-          atMs: entry.timestamp ? clock.timeOrigin + entry.timestamp : null,
+          // A scheduled time is the page's monotonic clock, moved onto Rust's; an untimed
+          // message has none, and 0 is an untimed message too (the Studio sends it that way).
+          deadlineUs: entry.timestamp ? entry.timestamp * 1000 + offsetUs : null,
         };
 
   const pump = async (): Promise<void> => {
@@ -73,13 +78,22 @@ export function createSendQueue({
         }
       }
 
+      // Taken before the estimate is awaited, so a clear() that arrives meanwhile queues
+      // behind this batch instead of cancelling messages that are already on their way.
       const batch = queue;
       queue = [];
+      // A deadline needs the offset between the two clocks, so a batch waits for the
+      // estimate a first requestMIDIAccess (or a contradicting receipt) started.
+      if (!(await offset.ensure())) continue;
+      const offsetUs = offset.current();
+      // The read that maps sentUs is also this round trip's t0 for the discrepancy check.
+      const t0 = clock.now();
       try {
-        await invoke("midi_send", {
-          messages: batch.map(toMessage),
-          sentMs: clock.timeOrigin + clock.now(),
-        });
+        const receipt = (await invoke("midi_send", {
+          messages: batch.map((entry) => toMessage(entry, offsetUs)),
+          sentUs: t0 * 1000 + offsetUs,
+        })) as { nowUs?: unknown } | undefined;
+        if (typeof receipt?.nowUs === "number") offset.sample(t0, clock.now(), receipt.nowUs);
       } catch (error) {
         log(`midi_send failed: ${String(error)}`);
       }

@@ -1,18 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ClockOffset } from "../clock-offset";
 import { createSendQueue } from "../send-queue";
 import { createFakeClock, createFakeInvoke, flushMicrotasks } from "./fakes";
 
-function makeQueue(holdSend = false) {
+function makeQueue(holdSend = false, offset: Partial<ClockOffset> = {}) {
   const fakeInvoke = createFakeInvoke();
-  const fakeClock = createFakeClock(1000, 5);
+  const fakeClock = createFakeClock(5);
   const log = vi.fn();
+  const clockOffset: ClockOffset = {
+    ensure: async () => true,
+    current: () => 0,
+    sample: vi.fn(),
+    ...offset,
+  };
   if (holdSend) fakeInvoke.hold("midi_send");
   const queue = createSendQueue({
     invoke: fakeInvoke.invoke,
     clock: fakeClock.clock,
+    offset: clockOffset,
     log,
   });
-  return { queue, fakeInvoke, fakeClock, log };
+  return { queue, fakeInvoke, fakeClock, log, offset: clockOffset };
 }
 
 function messagesOf(call: { args?: Record<string, unknown> }) {
@@ -33,10 +41,10 @@ describe("createSendQueue", () => {
     const batches = fakeInvoke.callsFor("midi_send").map(messagesOf);
     expect(batches.length).toBeGreaterThan(1);
     expect(batches.flat()).toEqual([
-      { id: "a", bytes: [1], atMs: null },
-      { id: "b", bytes: [2], atMs: null },
-      { id: "a", bytes: [3], atMs: null },
-      { id: "b", bytes: [4], atMs: null },
+      { id: "a", bytes: [1], deadlineUs: null },
+      { id: "b", bytes: [2], deadlineUs: null },
+      { id: "a", bytes: [3], deadlineUs: null },
+      { id: "b", bytes: [4], deadlineUs: null },
     ]);
   });
 
@@ -58,7 +66,7 @@ describe("createSendQueue", () => {
     const sends = fakeInvoke.callsFor("midi_send");
     expect(sends).toHaveLength(2);
     expect(messagesOf(sends[1]!)).toEqual([
-      { id: "a", bytes: [2], atMs: null },
+      { id: "a", bytes: [2], deadlineUs: null },
       { id: "a", clear: true },
     ]);
   });
@@ -78,8 +86,8 @@ describe("createSendQueue", () => {
     const sends = fakeInvoke.callsFor("midi_send");
     expect(sends).toHaveLength(2);
     expect(messagesOf(sends[1]!)).toEqual([
-      { id: "a", bytes: [2], atMs: null },
-      { id: "b", bytes: [4], atMs: 1030 },
+      { id: "a", bytes: [2], deadlineUs: null },
+      { id: "b", bytes: [4], deadlineUs: 30_000 },
       { id: "a", clear: true },
     ]);
   });
@@ -97,13 +105,13 @@ describe("createSendQueue", () => {
     await flushMicrotasks();
     const sends = fakeInvoke.callsFor("midi_send");
     expect(sends).toHaveLength(2);
-    expect(messagesOf(sends[1]!)).toEqual([{ id: "a", bytes: [2], atMs: null }]);
+    expect(messagesOf(sends[1]!)).toEqual([{ id: "a", bytes: [2], deadlineUs: null }]);
 
     fakeInvoke.resolveNext();
     await flushMicrotasks();
   });
 
-  it("maps a truthy timestamp through clock.timeOrigin and leaves 0 and none null", async () => {
+  it("maps a truthy timestamp to deadlineUs and leaves 0 and none null", async () => {
     const { queue, fakeInvoke } = makeQueue();
 
     queue.send("a", [1], 20);
@@ -114,9 +122,42 @@ describe("createSendQueue", () => {
     await flushMicrotasks();
 
     const sends = fakeInvoke.callsFor("midi_send");
-    expect(messagesOf(sends[0]!)).toEqual([{ id: "a", bytes: [1], atMs: 1020 }]);
-    expect(messagesOf(sends[1]!)).toEqual([{ id: "a", bytes: [2], atMs: null }]);
-    expect(messagesOf(sends[2]!)).toEqual([{ id: "a", bytes: [3], atMs: null }]);
-    expect((sends[0]!.args as { sentMs: number }).sentMs).toBe(1005);
+    expect(messagesOf(sends[0]!)).toEqual([{ id: "a", bytes: [1], deadlineUs: 20_000 }]);
+    expect(messagesOf(sends[1]!)).toEqual([{ id: "a", bytes: [2], deadlineUs: null }]);
+    expect(messagesOf(sends[2]!)).toEqual([{ id: "a", bytes: [3], deadlineUs: null }]);
+    expect((sends[0]!.args as { sentUs: number }).sentUs).toBe(5000);
+  });
+
+  it("waits for the clock estimate before it maps a batch", async () => {
+    let resolveEstimate!: (usable: boolean) => void;
+    const ensure = () =>
+      new Promise<boolean>((resolve) => {
+        resolveEstimate = resolve;
+      });
+    const { queue, fakeInvoke } = makeQueue(false, { ensure });
+
+    queue.send("a", [1]);
+    await flushMicrotasks();
+    expect(fakeInvoke.callsFor("midi_send")).toHaveLength(0);
+
+    resolveEstimate(true);
+    await flushMicrotasks();
+    expect(fakeInvoke.callsFor("midi_send")).toHaveLength(1);
+  });
+
+  it("drops the waiting batch when the estimate failed", async () => {
+    let resolveEstimate!: (usable: boolean) => void;
+    const ensure = () =>
+      new Promise<boolean>((resolve) => {
+        resolveEstimate = resolve;
+      });
+    const { queue, fakeInvoke } = makeQueue(false, { ensure });
+
+    queue.send("a", [1]);
+    await flushMicrotasks();
+    resolveEstimate(false);
+    await flushMicrotasks();
+
+    expect(fakeInvoke.callsFor("midi_send")).toHaveLength(0);
   });
 });

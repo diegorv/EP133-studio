@@ -7,18 +7,27 @@ use std::collections::{BinaryHeap, HashMap};
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutMessage {
     pub id: String,
     #[serde(default)]
     pub bytes: Vec<u8>,
-    /// When to send, in Unix epoch milliseconds (page: performance.timeOrigin + timestamp).
-    /// Absolute, so IPC latency does not shift the note.
+    /// When to send, in microseconds since the clock anchor. Absolute on the monotonic clock,
+    /// so IPC latency does not shift the note. An unknown key fails to deserialize on purpose:
+    /// a stale page that still sends the old `atMs` must not be sent at once.
     #[serde(default)]
-    pub at_ms: Option<f64>,
+    pub deadline_us: Option<f64>,
     /// Drop this output's scheduled messages, like MIDIOutput.clear().
     #[serde(default)]
     pub clear: bool,
+}
+
+/// What `midi_send` returns: Rust's clock reading when it handled the batch, in microseconds since
+/// the anchor. The page uses it as one free clock-offset sample per resolved send.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendReceipt {
+    pub now_us: u64,
 }
 
 /// Upper-inclusive bucket edges in microseconds; a value in `(previous, edge]` lands in `edge`'s
@@ -245,18 +254,53 @@ pub fn take_vanished<C>(open: &mut HashMap<String, C>, listed: &[&str]) -> Vec<(
         .collect()
 }
 
-/// Maps an absolute epoch-millisecond timestamp onto the local monotonic clock. A timestamp at or
-/// before `now_ms` means "send now". A value that cannot be represented returns an error instead
-/// of panicking.
-pub fn deadline(at_ms: f64, now_ms: f64, now: Instant) -> Result<Instant, String> {
-    let delay_ms = at_ms - now_ms;
-    if delay_ms <= 0.0 {
-        return Ok(now);
+/// The process's monotonic clock, as an anchor the page's clock offset is measured from. Both
+/// halves count `mach_absolute_time` ticks on macOS and neither advances during sleep, so the
+/// offset between them is constant for the life of the page.
+pub struct MonoClock {
+    anchor: Instant,
+}
+
+impl MonoClock {
+    /// The anchor must predate the page's time origin, so every page reading is after it.
+    pub fn new(anchor: Instant) -> Self {
+        Self { anchor }
     }
-    let delay = Duration::try_from_secs_f64(delay_ms / 1000.0)
-        .map_err(|_| "invalid scheduled time".to_string())?;
-    now.checked_add(delay)
-        .ok_or_else(|| "invalid scheduled time".to_string())
+
+    /// Microseconds since the anchor, saturating to 0 for an `Instant` before it.
+    pub fn micros(&self, now: Instant) -> u64 {
+        u64::try_from(now.saturating_duration_since(self.anchor).as_micros()).unwrap_or(u64::MAX)
+    }
+
+    /// Maps a deadline in microseconds since the anchor onto an `Instant`. A deadline at or below 0
+    /// is the anchor, which is always due. A value that cannot be represented returns an error
+    /// instead of panicking.
+    pub fn deadline(&self, deadline_us: f64) -> Result<Instant, String> {
+        if !deadline_us.is_finite() {
+            return Err("invalid deadline".to_string());
+        }
+        if deadline_us <= 0.0 {
+            return Ok(self.anchor);
+        }
+        let delay = Duration::try_from_secs_f64(deadline_us / 1_000_000.0)
+            .map_err(|_| "invalid deadline".to_string())?;
+        self.anchor
+            .checked_add(delay)
+            .ok_or_else(|| "invalid deadline".to_string())
+    }
+
+    /// The page-to-Rust one-way sample: the page's reading of this clock at send time against
+    /// Rust's reading now. The page's 1 ms coarsening can make a real sample negative.
+    pub fn one_way_us(&self, now: Instant, sent_us: f64) -> u64 {
+        if !sent_us.is_finite() {
+            return 0;
+        }
+        let now_us = self.micros(now) as f64;
+        if sent_us >= now_us {
+            return 0;
+        }
+        (now_us - sent_us) as u64
+    }
 }
 
 struct Entry {
@@ -353,7 +397,7 @@ impl Scheduler {
         &mut self,
         messages: Vec<OutMessage>,
         now: Instant,
-        now_ms: f64,
+        mono: &MonoClock,
         clock: &mut dyn FnMut() -> Instant,
         sink: &mut dyn Sink,
     ) -> Result<(), String> {
@@ -364,31 +408,38 @@ impl Scheduler {
         for message in messages {
             if message.clear {
                 self.clear(&message.id);
-            } else if message.at_ms.map_or(true, |at_ms| at_ms <= now_ms) {
-                // Only a scheduled message that arrived late is a lateness sample: untimed pad
-                // previews, file-protocol sends and queued messages would all land near 0 ms.
-                if let Some(at_ms) = message.at_ms {
-                    self.stats
-                        .add_late_on_arrival(((now_ms - at_ms) * 1000.0) as u64);
-                }
+                continue;
+            }
+            let Some(deadline_us) = message.deadline_us else {
+                // Untimed: pad previews, file-protocol sends, an explicit clear. Never a lateness
+                // sample, since they are meant to go out at once.
                 if let Err(error) = sink.send(&message.id, &message.bytes) {
                     failure.get_or_insert(error);
                 }
-            } else {
-                match deadline(message.at_ms.unwrap_or(now_ms), now_ms, now) {
-                    Ok(at) => {
-                        let sequence = self.next;
-                        self.next += 1;
-                        self.queue.push(Reverse(Entry {
-                            deadline: at,
-                            sequence,
-                            id: message.id,
-                            bytes: message.bytes,
-                        }));
-                    }
-                    Err(error) => {
+                continue;
+            };
+            match mono.deadline(deadline_us) {
+                Ok(at) if at <= now => {
+                    // Only a scheduled message that arrived late is a lateness sample.
+                    self.stats.add_late_on_arrival(
+                        now.saturating_duration_since(at).as_micros() as u64,
+                    );
+                    if let Err(error) = sink.send(&message.id, &message.bytes) {
                         failure.get_or_insert(error);
                     }
+                }
+                Ok(at) => {
+                    let sequence = self.next;
+                    self.next += 1;
+                    self.queue.push(Reverse(Entry {
+                        deadline: at,
+                        sequence,
+                        id: message.id,
+                        bytes: message.bytes,
+                    }));
+                }
+                Err(error) => {
+                    failure.get_or_insert(error);
                 }
             }
         }
@@ -419,7 +470,13 @@ impl Scheduler {
 mod tests {
     use super::*;
 
-    const NOW_MS: f64 = 1_000.0;
+    const NOW_US: f64 = 1_000_000.0;
+
+    /// One anchor and one `now` [`NOW_US`] after it, which every deadline in a test is relative to.
+    fn fixture() -> (MonoClock, Instant) {
+        let base = Instant::now();
+        (MonoClock::new(base), base + Duration::from_micros(NOW_US as u64))
+    }
 
     #[derive(Default)]
     struct FakeSink {
@@ -449,11 +506,11 @@ mod tests {
         }
     }
 
-    fn msg(id: &str, byte: u8, at_ms: Option<f64>) -> OutMessage {
+    fn msg(id: &str, byte: u8, deadline_us: Option<f64>) -> OutMessage {
         OutMessage {
             id: id.to_string(),
             bytes: vec![byte],
-            at_ms,
+            deadline_us,
             clear: false,
         }
     }
@@ -462,28 +519,112 @@ mod tests {
         OutMessage {
             id: id.to_string(),
             bytes: Vec::new(),
-            at_ms: None,
+            deadline_us: None,
             clear: true,
         }
     }
 
     #[test]
-    fn drains_by_deadline_then_sequence() {
+    fn deadline_rejects_values_it_cannot_represent() {
+        let (clock, _) = fixture();
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e308, 1e25] {
+            assert!(clock.deadline(value).is_err(), "deadline_us = {value}");
+        }
+    }
+
+    #[test]
+    fn deadline_maps_microseconds_onto_the_anchor() {
         let base = Instant::now();
+        let clock = MonoClock::new(base);
+        assert_eq!(clock.deadline(0.0).unwrap(), base);
+        assert_eq!(clock.deadline(-5.0).unwrap(), base);
+        assert_eq!(
+            clock.deadline(1500.0).unwrap(),
+            base + Duration::from_micros(1500)
+        );
+    }
+
+    #[test]
+    fn micros_counts_from_the_anchor_and_saturates_before_it() {
+        let base = Instant::now();
+        let clock = MonoClock::new(base);
+        assert_eq!(clock.micros(base + Duration::from_micros(2500)), 2500);
+        let before = base.checked_sub(Duration::from_micros(1)).unwrap();
+        assert_eq!(clock.micros(before), 0);
+    }
+
+    #[test]
+    fn one_way_us_measures_the_page_to_rust_lag() {
+        let base = Instant::now();
+        let clock = MonoClock::new(base);
+        let now = base + Duration::from_micros(10_000);
+        assert_eq!(clock.one_way_us(now, 8_500.0), 1500);
+        assert_eq!(clock.one_way_us(now, 10_500.0), 0);
+        assert_eq!(clock.one_way_us(now, f64::NAN), 0);
+    }
+
+    #[test]
+    fn out_message_reads_deadline_us_and_rejects_at_ms() {
+        let accepted: OutMessage =
+            serde_json::from_str(r#"{"id":"a","bytes":[1],"deadlineUs":5}"#).unwrap();
+        assert_eq!(accepted.id, "a");
+        assert_eq!(accepted.bytes, vec![1]);
+        assert_eq!(accepted.deadline_us, Some(5.0));
+
+        assert!(serde_json::from_str::<OutMessage>(r#"{"id":"a","bytes":[1],"atMs":5}"#).is_err());
+    }
+
+    #[test]
+    fn send_batch_sends_due_deadlines_at_once_and_queues_a_later_one() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+        scheduler
+            .send_batch(
+                vec![
+                    msg("due", 0x01, Some(NOW_US)),
+                    msg("late", 0x02, Some(NOW_US - 3_000.0)),
+                    msg("later", 0x03, Some(NOW_US + 1_500.0)),
+                    msg("untimed", 0x04, None),
+                ],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        assert_eq!(
+            sink.sent,
+            vec![
+                ("due".to_string(), vec![0x01]),
+                ("late".to_string(), vec![0x02]),
+                ("untimed".to_string(), vec![0x04]),
+            ]
+        );
+        assert_eq!(
+            scheduler.next_deadline(),
+            Some(now + Duration::from_micros(1_500))
+        );
+    }
+
+    #[test]
+    fn drains_by_deadline_then_sequence() {
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("b", 0x02, Some(NOW_MS + 20.0)),
-            msg("a", 0x01, Some(NOW_MS + 10.0)),
-            msg("c", 0x03, Some(NOW_MS + 10.0)),
+            msg("b", 0x02, Some(NOW_US + 20_000.0)),
+            msg("a", 0x01, Some(NOW_US + 10_000.0)),
+            msg("c", 0x03, Some(NOW_US + 10_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
         assert!(sink.sent.is_empty());
 
         scheduler.drain_due(
-            base + Duration::from_millis(30),
+            now + Duration::from_millis(30),
             &mut Instant::now,
             &mut sink,
         );
@@ -500,29 +641,29 @@ mod tests {
 
     #[test]
     fn clear_drops_only_that_output() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS + 10.0)),
-            msg("a", 0x02, Some(NOW_MS + 20.0)),
-            msg("b", 0x03, Some(NOW_MS + 10.0)),
+            msg("a", 0x01, Some(NOW_US + 10_000.0)),
+            msg("a", 0x02, Some(NOW_US + 20_000.0)),
+            msg("b", 0x03, Some(NOW_US + 10_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
         scheduler
             .send_batch(
                 vec![clear_msg("a")],
-                base,
-                NOW_MS,
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
             .unwrap();
         scheduler.drain_due(
-            base + Duration::from_millis(100),
+            now + Duration::from_millis(100),
             &mut Instant::now,
             &mut sink,
         );
@@ -532,15 +673,15 @@ mod tests {
 
     #[test]
     fn due_entries_are_sent_before_a_new_batch() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS + 10.0)),
-            msg("a", 0x02, Some(NOW_MS + 100.0)),
+            msg("a", 0x01, Some(NOW_US + 10_000.0)),
+            msg("a", 0x02, Some(NOW_US + 100_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
         assert!(sink.sent.is_empty());
 
@@ -548,8 +689,8 @@ mod tests {
         scheduler
             .send_batch(
                 batch,
-                base + Duration::from_millis(20),
-                NOW_MS + 20.0,
+                now + Duration::from_millis(20),
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -561,32 +702,24 @@ mod tests {
         );
         assert_eq!(
             scheduler.next_deadline(),
-            Some(base + Duration::from_millis(100))
+            Some(now + Duration::from_millis(100))
         );
     }
 
     #[test]
-    fn deadline_rejects_values_it_cannot_represent() {
-        let base = Instant::now();
-        for at_ms in [1e308, NOW_MS + 1e22, f64::NAN, f64::INFINITY] {
-            assert!(deadline(at_ms, NOW_MS, base).is_err(), "at_ms = {at_ms}");
-        }
-    }
-
-    #[test]
     fn a_bad_timestamp_skips_only_its_own_message() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
             msg("a", 0x01, None),
             msg("b", 0x02, Some(1e308)),
             msg("c", 0x03, None),
-            msg("d", 0x04, Some(NOW_MS + 50.0)),
+            msg("d", 0x04, Some(NOW_US + 50_000.0)),
         ];
 
         let error = scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap_err();
         assert!(!error.is_empty());
         assert_eq!(
@@ -595,14 +728,14 @@ mod tests {
         );
         assert_eq!(
             scheduler.next_deadline(),
-            Some(base + Duration::from_millis(50))
+            Some(now + Duration::from_millis(50))
         );
 
         scheduler
             .send_batch(
                 vec![msg("a", 0x05, None)],
-                base,
-                NOW_MS,
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -619,22 +752,22 @@ mod tests {
 
     #[test]
     fn drain_continues_past_a_failing_output() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FailingSink {
             sent: Vec::new(),
             fail_ids: vec!["missing"],
         };
         let batch = vec![
-            msg("missing", 0x01, Some(NOW_MS + 10.0)),
-            msg("open", 0x02, Some(NOW_MS + 20.0)),
+            msg("missing", 0x01, Some(NOW_US + 10_000.0)),
+            msg("open", 0x02, Some(NOW_US + 20_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
         scheduler.drain_due(
-            base + Duration::from_millis(100),
+            now + Duration::from_millis(100),
             &mut Instant::now,
             &mut sink,
         );
@@ -645,21 +778,21 @@ mod tests {
 
     #[test]
     fn an_entry_due_exactly_now_is_sent() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         scheduler
             .send_batch(
-                vec![msg("a", 0x01, Some(NOW_MS + 10.0))],
-                base,
-                NOW_MS,
+                vec![msg("a", 0x01, Some(NOW_US + 10_000.0))],
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
             .unwrap();
 
         scheduler.drain_due(
-            base + Duration::from_millis(10),
+            now + Duration::from_millis(10),
             &mut Instant::now,
             &mut sink,
         );
@@ -669,20 +802,20 @@ mod tests {
 
     #[test]
     fn equal_deadlines_keep_send_order() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS + 10.0)),
-            msg("b", 0x02, Some(NOW_MS + 10.0)),
-            msg("c", 0x03, Some(NOW_MS + 10.0)),
+            msg("a", 0x01, Some(NOW_US + 10_000.0)),
+            msg("b", 0x02, Some(NOW_US + 10_000.0)),
+            msg("c", 0x03, Some(NOW_US + 10_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
         scheduler.drain_due(
-            base + Duration::from_millis(10),
+            now + Duration::from_millis(10),
             &mut Instant::now,
             &mut sink,
         );
@@ -699,7 +832,7 @@ mod tests {
 
     #[test]
     fn an_immediate_send_error_does_not_stop_the_batch() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FailingSink {
             sent: Vec::new(),
@@ -713,8 +846,8 @@ mod tests {
                     msg("b", 0x02, None),
                     msg("c", 0x03, None),
                 ],
-                base,
-                NOW_MS,
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -735,15 +868,6 @@ mod tests {
         assert_eq!(histogram.count, 2);
         assert_eq!(histogram.total_us, u64::MAX);
         assert_eq!(histogram.max_us, u64::MAX);
-    }
-
-    #[test]
-    fn deadline_maps_epoch_milliseconds_onto_the_monotonic_clock() {
-        let base = Instant::now();
-        assert_eq!(
-            deadline(NOW_MS + 500.0, NOW_MS, base).unwrap(),
-            base + Duration::from_millis(500)
-        );
     }
 
     #[test]
@@ -790,16 +914,16 @@ mod tests {
 
     #[test]
     fn roll_returns_and_clears_only_the_window() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         scheduler.add_ipc(4_000);
         scheduler.add_ipc(6_000);
         scheduler
             .send_batch(
-                vec![msg("a", 0x01, Some(NOW_MS - 1.0))],
-                base,
-                NOW_MS,
+                vec![msg("a", 0x01, Some(NOW_US - 1_000.0))],
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -828,18 +952,18 @@ mod tests {
 
     #[test]
     fn late_on_arrival_records_only_past_timed_messages() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS - 2.5)),
+            msg("a", 0x01, Some(NOW_US - 2_500.0)),
             msg("b", 0x02, None),
             clear_msg("a"),
-            msg("c", 0x03, Some(NOW_MS + 100.0)),
+            msg("c", 0x03, Some(NOW_US + 100_000.0)),
         ];
 
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
         let snapshot = scheduler.snapshot();
@@ -854,22 +978,41 @@ mod tests {
     }
 
     #[test]
+    fn late_on_arrival_uses_the_two_instants() {
+        let (clock, now) = fixture();
+        let mut scheduler = Scheduler::default();
+        let mut sink = FakeSink::default();
+
+        scheduler
+            .send_batch(
+                vec![msg("a", 0x01, Some(NOW_US - 1_250.0))],
+                now,
+                &clock,
+                &mut Instant::now,
+                &mut sink,
+            )
+            .unwrap();
+
+        assert_eq!(scheduler.snapshot().window.late_on_arrival.max_us, 1_250);
+    }
+
+    #[test]
     fn wake_uses_the_drain_now_and_send_a_fresh_clock_read_per_entry() {
-        let base = Instant::now();
+        let (clock, sent_now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS + 10.0)),
-            msg("b", 0x02, Some(NOW_MS + 10.0)),
+            msg("a", 0x01, Some(NOW_US + 10_000.0)),
+            msg("b", 0x02, Some(NOW_US + 10_000.0)),
         ];
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, sent_now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
-        let now = base + Duration::from_millis(13);
-        let mut times = vec![now, base + Duration::from_micros(13_500)];
-        let mut clock = || times.remove(0);
-        scheduler.drain_due(now, &mut clock, &mut sink);
+        let now = sent_now + Duration::from_millis(13);
+        let mut times = vec![now, sent_now + Duration::from_micros(13_500)];
+        let mut clock_read = || times.remove(0);
+        scheduler.drain_due(now, &mut clock_read, &mut sink);
 
         let snapshot = scheduler.snapshot();
         assert_eq!(snapshot.window.wake.count, 2);
@@ -886,28 +1029,28 @@ mod tests {
 
     #[test]
     fn a_batch_leading_drain_records_wake_and_send() {
-        let base = Instant::now();
+        let (clock, sent_now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         scheduler
             .send_batch(
-                vec![msg("a", 0x01, Some(NOW_MS + 10.0))],
-                base,
-                NOW_MS,
+                vec![msg("a", 0x01, Some(NOW_US + 10_000.0))],
+                sent_now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
             .unwrap();
 
-        let now = base + Duration::from_millis(12);
-        let mut times = vec![base + Duration::from_micros(12_500)];
-        let mut clock = || times.remove(0);
+        let now = sent_now + Duration::from_millis(12);
+        let mut times = vec![sent_now + Duration::from_micros(12_500)];
+        let mut clock_read = || times.remove(0);
         scheduler
             .send_batch(
                 vec![msg("b", 0x02, None)],
                 now,
-                NOW_MS + 12.0,
-                &mut clock,
+                &clock,
+                &mut clock_read,
                 &mut sink,
             )
             .unwrap();
@@ -947,17 +1090,17 @@ mod tests {
 
     #[test]
     fn a_timestamp_at_or_before_now_sends_at_once() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         let batch = vec![
-            msg("a", 0x01, Some(NOW_MS)),
-            msg("b", 0x02, Some(NOW_MS - 500.0)),
+            msg("a", 0x01, Some(NOW_US)),
+            msg("b", 0x02, Some(NOW_US - 500_000.0)),
             msg("c", 0x03, None),
         ];
 
         scheduler
-            .send_batch(batch, base, NOW_MS, &mut Instant::now, &mut sink)
+            .send_batch(batch, now, &clock, &mut Instant::now, &mut sink)
             .unwrap();
 
         assert_eq!(
@@ -1008,18 +1151,18 @@ mod tests {
 
     #[test]
     fn drop_vanished_also_drops_the_queued_sends_of_a_removed_output() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         scheduler
             .send_batch(
                 vec![
-                    msg("a", 0x01, Some(NOW_MS + 10.0)),
-                    msg("a", 0x02, Some(NOW_MS + 20.0)),
-                    msg("b", 0x03, Some(NOW_MS + 10.0)),
+                    msg("a", 0x01, Some(NOW_US + 10_000.0)),
+                    msg("a", 0x02, Some(NOW_US + 20_000.0)),
+                    msg("b", 0x03, Some(NOW_US + 10_000.0)),
                 ],
-                base,
-                NOW_MS,
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -1031,7 +1174,7 @@ mod tests {
         assert_eq!(vanished, vec![("a".to_string(), 1)]);
         assert_eq!(open, HashMap::from([("b".to_string(), 2)]));
         scheduler.drain_due(
-            base + Duration::from_millis(100),
+            now + Duration::from_millis(100),
             &mut Instant::now,
             &mut sink,
         );
@@ -1040,18 +1183,18 @@ mod tests {
 
     #[test]
     fn drop_vanished_keeps_every_queued_send_when_nothing_vanished() {
-        let base = Instant::now();
+        let (clock, now) = fixture();
         let mut scheduler = Scheduler::default();
         let mut sink = FakeSink::default();
         scheduler
             .send_batch(
                 vec![
-                    msg("a", 0x01, Some(NOW_MS + 10.0)),
-                    msg("b", 0x03, Some(NOW_MS + 10.0)),
-                    msg("a", 0x02, Some(NOW_MS + 20.0)),
+                    msg("a", 0x01, Some(NOW_US + 10_000.0)),
+                    msg("b", 0x03, Some(NOW_US + 10_000.0)),
+                    msg("a", 0x02, Some(NOW_US + 20_000.0)),
                 ],
-                base,
-                NOW_MS,
+                now,
+                &clock,
                 &mut Instant::now,
                 &mut sink,
             )
@@ -1061,11 +1204,11 @@ mod tests {
         assert!(scheduler.drop_vanished(&mut open, &["a", "b"]).is_empty());
         assert_eq!(
             scheduler.next_deadline(),
-            Some(base + Duration::from_millis(10))
+            Some(now + Duration::from_millis(10))
         );
 
         scheduler.drain_due(
-            base + Duration::from_millis(100),
+            now + Duration::from_millis(100),
             &mut Instant::now,
             &mut sink,
         );

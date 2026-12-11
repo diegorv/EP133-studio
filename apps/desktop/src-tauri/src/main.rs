@@ -4,7 +4,10 @@
 
 mod midi_notifications;
 
-use bridge_core::{summary_line, take_vanished, OutMessage, Scheduler, Sink, StatsSnapshot};
+use bridge_core::{
+    summary_line, take_vanished, MonoClock, OutMessage, Scheduler, SendReceipt, Sink,
+    StatsSnapshot,
+};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -87,15 +90,11 @@ impl Sink for Connections<'_> {
 type SharedOutputs = Arc<(Mutex<Outputs>, Condvar)>;
 
 struct Bridge {
+    /// The anchor of the monotonic clock the page's offsets are measured from.
+    clock: MonoClock,
     outputs: SharedOutputs,
     inputs: Mutex<HashMap<String, MidiInputConnection<()>>>,
     enumerator: Mutex<Option<(MidiInput, MidiOutput)>>,
-}
-
-fn epoch_ms() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |elapsed| elapsed.as_secs_f64() * 1000.0)
 }
 
 fn err(error: impl std::fmt::Display) -> String {
@@ -220,23 +219,33 @@ fn midi_close_output(bridge: State<Bridge>, id: String) {
     }
 }
 
-/// Sends a batch in order. Messages with a delay go to the scheduler thread.
+/// The anchor-relative reading of the monotonic clock, for the page's offset estimate.
 #[tauri::command]
-fn midi_send(bridge: State<Bridge>, messages: Vec<OutMessage>, sent_ms: f64) -> Result<(), String> {
+fn midi_clock(bridge: State<Bridge>) -> u64 {
+    bridge.clock.micros(Instant::now())
+}
+
+/// Sends a batch in order. Messages with a delay go to the scheduler thread. `sent_us` is the
+/// page's reading of this clock when it built the batch.
+#[tauri::command]
+fn midi_send(
+    bridge: State<Bridge>,
+    messages: Vec<OutMessage>,
+    sent_us: f64,
+) -> Result<SendReceipt, String> {
     let (lock, wake) = &*bridge.outputs;
     let mut outputs = lock.lock().unwrap();
     let now = Instant::now();
-    let now_ms = epoch_ms();
-    outputs
-        .scheduler
-        .add_ipc(((now_ms - sent_ms).max(0.0) * 1000.0) as u64);
+    outputs.scheduler.add_ipc(bridge.clock.one_way_us(now, sent_us));
     let result = {
         let Outputs { open, scheduler } = &mut *outputs;
         let mut sink = Connections(open);
-        scheduler.send_batch(messages, now, now_ms, &mut Instant::now, &mut sink)
+        scheduler.send_batch(messages, now, &bridge.clock, &mut Instant::now, &mut sink)
     };
     wake.notify_one();
-    result
+    result.map(|()| SendReceipt {
+        now_us: bridge.clock.micros(now),
+    })
 }
 
 /// A non-destructive snapshot of the window and session timing, for devtools reads.
@@ -334,6 +343,9 @@ fn run_stats(shared: SharedOutputs) {
 }
 
 fn main() {
+    // Captured before the builder runs, so it predates the page's time origin and every reading
+    // the page sends back is after it.
+    let clock = MonoClock::new(Instant::now());
     let outputs = SharedOutputs::default();
     let scheduler = outputs.clone();
     // `sync_channel(1)` fits the one result, so the send never blocks the scheduler thread.
@@ -376,13 +388,19 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .manage(Bridge { outputs, inputs: Mutex::default(), enumerator: Mutex::default() })
+        .manage(Bridge {
+            clock,
+            outputs,
+            inputs: Mutex::default(),
+            enumerator: Mutex::default(),
+        })
         .invoke_handler(tauri::generate_handler![
             midi_ports,
             midi_open_input,
             midi_close_input,
             midi_open_output,
             midi_close_output,
+            midi_clock,
             midi_send,
             midi_stats,
             log_lines,

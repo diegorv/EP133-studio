@@ -254,8 +254,12 @@ Reasons:
     timestamp`, and `midi_send` compares it with `epoch_ms()` (`SystemTime`). After a sleep,
     `performance.now()` has not advanced but the wall clock has, so every scheduled note is already
     past due in Rust and is sent at once on the immediate path.
-  - Phase 2 replaces this with an offset between two monotonic clocks. The offset is estimated at
-    start-up from the round trip with the smallest delay, and refreshed periodically.
+  - Phase 2 replaces this with an offset between two monotonic clocks. The first
+    `requestMIDIAccess` estimates it by intersecting every round trip's bound: the page's clock is
+    floored to 1 ms, so each `midi_clock` round trip leaves the offset inside an interval, and a
+    slow round trip widens only its own bound instead of moving the result. The offset is
+    re-estimated only when a resolved `midi_send` round trip contradicts it by more than 2 ms, since
+    every such round trip is a free sample of the same offset.
   - The two monotonic clocks count the same ticks. WebKit's `performance.now()` is
     `MonotonicTime::now()` minus the time origin, and on Darwin that is `mach_absolute_time`
     ([`Performance.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/Performance.cpp),
@@ -268,6 +272,12 @@ Reasons:
     unless the page is cross-origin isolated). The Studio sets no COOP or COEP headers, so it is not
     isolated. A round-trip offset estimate is therefore accurate to about 1 ms at best, and each
     refresh can move the offset, and with it note timing, by up to about 1 ms.
+  - Not on a timer, a visibility change or a wake. Both clocks are the same ticks and both pause in
+    sleep, so a re-estimate on wake would find the same offset. A new estimate can move note timing
+    by up to about 1 ms in the middle of a pattern. The page has no wake event, and a gap between
+    the wall clock and `performance.now()` shows a sleep only when the two clocks agree, which is
+    exactly when nothing needs fixing. The receipt check catches the real failure, an offset that no
+    longer matches Rust for any reason, and costs no timer and no extra invoke.
 
 ### D8. Testing
 
@@ -502,8 +512,8 @@ Sizes: XS under 2 h, S up to a day, M 1–3 days, L more than 3 days.
   - `statechange` diffs;
   - error mapping;
   - `onmidimessage` opening the port implicitly;
-  - the offset estimate picking the round trip with the lowest delay, because those samples exist
-    only on the page.
+  - the offset estimate intersecting per-sample bounds, because those samples exist only on the
+    page.
 - `cargo test` covers:
   - ordering by deadline and then by sequence number;
   - `clear` filtering;

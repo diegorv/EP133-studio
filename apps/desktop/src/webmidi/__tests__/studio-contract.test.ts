@@ -7,10 +7,12 @@ import type { PageMessage, WorkerMessage } from "../../../../studio/src/api/ep13
 import { createWebMidi, type PortList, type WebMidi } from "../create-web-midi";
 import type { MidiAccess } from "../ports";
 import {
+  answerMidiClock,
   createFakeChannels,
-  createFakeClock,
   createFakeInvoke,
   createFakePortSource,
+  createFakeRustClock,
+  type FakeRustClock,
   type InvokeCall,
 } from "./fakes";
 
@@ -86,10 +88,12 @@ function installStudioGlobals(midi: WebMidi): StudioGlobals {
   return { requestMIDIAccess, accesses, workers };
 }
 
-function harness(initial: PortList) {
-  const fakeInvoke = createFakeInvoke();
+const OFFSET_US = 1_000_000;
+
+function harness(initial: PortList, rust: FakeRustClock = createFakeRustClock({ offsetUs: OFFSET_US })) {
+  const fakeInvoke = createFakeInvoke(answerMidiClock(rust));
   const channels = createFakeChannels();
-  const clock = createFakeClock();
+  const clock = rust;
   const log = vi.fn();
   const portSource = createFakePortSource(initial);
   const midi = createWebMidi({
@@ -147,7 +151,7 @@ describe("BrowserTransport against createWebMidi", () => {
     });
     await vi.waitFor(() => expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(1));
     expect(messagesOf(h.fakeInvoke.callsFor("midi_send")[0]!)).toEqual([
-      { id: "ep133-out", bytes: [0xf0, 0x7e, 0x7f, 0xf7], atMs: null },
+      { id: "ep133-out", bytes: [0xf0, 0x7e, 0x7f, 0xf7], deadlineUs: null },
     ]);
     worker.onmessage?.({
       data: { type: "done", id: 1, result: { kind: "directory", sounds: [], chunkBytes: 0 } },
@@ -163,13 +167,13 @@ describe("BrowserTransport against createWebMidi", () => {
       new Uint8Array([0xf0, 0x01, 0xf7]),
     );
 
-    // Step 5: sendMidi carries the timestamp as timeOrigin + 250; clearMidi queues a clear.
+    // Step 5: sendMidi carries the timestamp as 250 ms on Rust's clock; clearMidi queues a clear.
     transport.sendMidi([0x90, 60, 100], 250);
     transport.clearMidi();
     await vi.waitFor(() => expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(3));
     const sends = h.fakeInvoke.callsFor("midi_send");
     expect(messagesOf(sends[1]!)).toEqual([
-      { id: "ep133-out", bytes: [0x90, 60, 100], atMs: h.clock.clock.timeOrigin + 250 },
+      { id: "ep133-out", bytes: [0x90, 60, 100], deadlineUs: 250 * 1000 + h.clock.offsetUs },
     ]);
     expect(messagesOf(sends[2]!)).toEqual([{ id: "ep133-out", clear: true }]);
 
@@ -242,7 +246,7 @@ describe("BrowserTransport against createWebMidi", () => {
     await vi.waitFor(() => expect(h.fakeInvoke.callsFor("midi_send")).toHaveLength(2));
     const sends = h.fakeInvoke.callsFor("midi_send");
     expect(messagesOf(sends[0]!)).toEqual([
-      { id: "iac-out", bytes: [0x90, 60, 100], atMs: h.clock.clock.timeOrigin + 250 },
+      { id: "iac-out", bytes: [0x90, 60, 100], deadlineUs: 250 * 1000 + h.clock.offsetUs },
     ]);
     expect(messagesOf(sends[1]!)).toEqual([{ id: "iac-out", clear: true }]);
 

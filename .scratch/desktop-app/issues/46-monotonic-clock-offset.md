@@ -1,6 +1,6 @@
 # 46: Replace epoch timestamps with a monotonic clock offset (bridge and polyfill)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Kind:** task · **Size:** M · **Wave:** 5 · **Plan refs:** D7, Phase 2
 
@@ -84,8 +84,8 @@ Out of scope:
 
 ## Acceptance criteria
 
-- [ ] The estimator test was written first and seen failing.
-- [ ] `pnpm test:desktop` passes, with vitest tests in `apps/desktop/src/webmidi/__tests__/` that use a fake clock (true time in µs, `now()` returning it floored to whole ms) and a fake `midi_clock` that returns true time plus a known offset. They cover:
+- [x] The estimator test was written first and seen failing.
+- [x] `pnpm test:desktop` passes, with vitest tests in `apps/desktop/src/webmidi/__tests__/` that use a fake clock (true time in µs, `now()` returning it floored to whole ms) and a fake `midi_clock` that returns true time plus a known offset. They cover:
   - round trips whose Rust reads fall at different sub-millisecond phases: the estimate is within 250 µs of the true offset, and the reported bound contains it;
   - round trips that all fall at the same phase: the bound contains the true offset, and the error is at most 1000 µs;
   - adding one 30 ms round trip to a set does not change the estimate;
@@ -95,15 +95,96 @@ Out of scope:
   - no timer re-estimate: with `vi.useFakeTimers()`, advancing 10 minutes while receipts agree with the offset makes no `midi_clock` invoke after the first 8;
   - discrepancy: a receipt whose `nowUs` is 5 s off starts exactly one re-estimate and logs the discrepancy line. The next batch uses the new offset. A receipt 1 ms off starts nothing;
   - a rejected `midi_clock` logs the failure line, and the next `send()` starts a new estimate.
-- [ ] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes (after `pnpm --filter @ep133/desktop build:polyfill`, which 36's build guard needs). Its bridge-core tests build every `Instant` from one base and cover:
+- [x] `cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml` passes (after `pnpm --filter @ep133/desktop build:polyfill`, which 36's build guard needs). Its bridge-core tests build every `Instant` from one base and cover:
   - `deadline` returning `Err` without panicking for NaN, `f64::INFINITY`, `f64::NEG_INFINITY`, `1e308` (the `Duration` does not fit) and `1e25` (1e19 s: the `Duration` fits, the `Instant` addition overflows);
   - `deadline` returning the anchor for `0.0` and `-5.0`, and `anchor + 1500 µs` for `1500.0`;
   - `micros` being 2500 for `anchor + 2.5 ms` and 0 for an `Instant` before the anchor;
   - `one_way_us` being 1500 for a `sent_us` 1500 µs before `now`, and 0 for a `sent_us` after `now` and for NaN;
   - `send_batch` sending a message whose deadline is at or before `now` at once, queueing a later one at `anchor + deadline_us`, and sending one with no deadline at once;
   - `OutMessage` rejecting `{"id":"a","bytes":[1],"atMs":5}` and accepting `{"id":"a","bytes":[1],"deadlineUs":5}` through `serde_json`.
-- [ ] 15's fake clock and contract test, and 60's `studio-contract.test.ts` if it exists, assert `deadlineUs` and `sentUs`. `grep -rnE 'atMs|sentMs' apps/desktop/src` prints nothing.
-- [ ] `grep -rnE 'SystemTime|UNIX_EPOCH|epoch_ms|timeOrigin' apps/desktop/src apps/desktop/src-tauri/src apps/desktop/src-tauri/bridge-core/src` prints nothing.
-- [ ] `pnpm --filter @ep133/desktop typecheck` passes. `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core -e normal | grep -iE 'tauri|midir'` prints nothing.
-- [ ] `git show --stat` for the change shows the Rust and TS halves in one commit, along with the PLAN.md D7 and Phase 2 edits and the README sentence.
-- [ ] Agent check, no device needed: run `pnpm tauri dev` in `apps/desktop` and connect through the Studio's connection menu to an IAC Driver bus (enabled in Audio MIDI Setup) or the EP-133. Play a pattern for 15 s. The log file from 25 has exactly one `clock offset=` line and no `clock discrepancy` line. The terminal shows no panic.
+- [x] 15's fake clock and contract test, and 60's `studio-contract.test.ts` if it exists, assert `deadlineUs` and `sentUs`. `grep -rnE 'atMs|sentMs' apps/desktop/src` prints nothing.
+- [x] `grep -rnE 'SystemTime|UNIX_EPOCH|epoch_ms|timeOrigin' apps/desktop/src apps/desktop/src-tauri/src apps/desktop/src-tauri/bridge-core/src` prints nothing.
+- [x] `pnpm --filter @ep133/desktop typecheck` passes. `cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -p bridge-core -e normal | grep -iE 'tauri|midir'` prints nothing.
+- [x] `git show --stat` for the change shows the Rust and TS halves in one commit, along with the PLAN.md D7 and Phase 2 edits and the README sentence.
+- [x] Agent check, no device needed: run `pnpm tauri dev` in `apps/desktop` and connect through the Studio's connection menu to an IAC Driver bus (enabled in Audio MIDI Setup) or the EP-133. Play a pattern for 15 s. The log file from 25 has exactly one `clock offset=` line and no `clock discrepancy` line. The terminal shows no panic.
+
+## Comments
+
+Implemented on `t3/monotonic-clock-offset`. Rust and TS landed together with the PLAN.md and
+README edits.
+
+**Deviations**
+
+- The pump swaps the queue for a batch *before* awaiting the estimate, then maps it once the
+  offset is usable. Awaiting first let a `clear()` issued in the same tick filter an unsent
+  message out of the queue, which turned 60's three batches (send, timed send, clear) into two
+  and hid the `deadlineUs` the ticket pins. Capturing first keeps the old ordering: the clear
+  reaches Rust after the send it was queued behind.
+- `ClockOffset.ensure()` resolves a boolean instead of rejecting. The pump drops the captured
+  batch when it is false, and `requestMIDIAccess` can fire it without an unhandled rejection.
+  `runEstimate` still logs `clock offset estimate failed: <error>` and rethrows internally.
+- Tests: the shared `flushMicrotasks` default rose from 8 to 40 turns because a first batch now
+  waits for 8 `midi_clock` round trips. `hold()` with no command does not hold `midi_clock`
+  (`fakes.ts`), so tests that freeze the port and queue machinery are not also freezing the
+  estimate; the clock tests call `hold("midi_clock")` when they want it stalled. 60's harness
+  now uses a non-zero fake offset (`OFFSET_US`), so its two assertions can actually distinguish
+  `timestamp × 1000 + offset` from `timestamp × 1000`.
+- `Cargo.lock` gained only the `bridge-core -> serde_json` dev-dependency edge; no version moved.
+- The `cargo tree ... -p bridge-core -e normal | grep -iE 'tauri|midir'` check prints the root
+  line only, because this checkout's path contains `src-tauri` (same caveat as 21). The real
+  tree is `bridge-core -> serde` only.
+
+**Interleavings considered**
+
+1. `send()` during the first estimate: pinned (`makes a send wait for the estimate…` and the
+   send-queue `waits for the clock estimate…` test). The batch is captured before the await,
+   so its messages cannot be re-filtered while it waits.
+2. A second `requestMIDIAccess` during the estimate: pinned in the same tests via
+   `midiClockCalls(h)` staying at 8; `ensure()` returns the promise in flight.
+3. A receipt that triggers a re-estimate while another batch is in flight: the receipt's sample
+   runs when its own `midi_send` resolves, so it can only start after that batch; the next pump
+   iteration awaits the new estimate (`re-estimates once…`). Reasoned: the *already-in-flight*
+   batch uses the old offset by design (its message is mapped at send time).
+4. A `midi_clock` rejection mid-estimate with a batch waiting: pinned
+   (`logs a rejected clock invoke, drops the waiting batch and retries on the next send`).
+5. A discrepancy receipt arriving while a re-estimate is already running: `ensure()` returns
+   the running promise, so no second estimate starts; the discrepancy line is logged again for
+   the second contradicting receipt. Reasoned, not tested.
+6. A rejected `midi_send` during a re-estimate: a rejected send yields no sample (the sample
+   runs after a successful `await`), so it cannot start or feed an estimate. Pinned separately
+   (`logs a rejected midi_send and carries on…`); the combination is reasoned.
+
+**Reasoned, not tested**
+
+- `offset.current()` returns 0 before the first estimate succeeds. Unreachable through the
+  public API (a send needs a port from an access, which started the estimate, and the pump
+  awaits `ensure`), but no test asserts that the value is unusable at that point.
+- After a failed estimate, only the captured batch is dropped. Messages enqueued while the
+  failed estimate was running remain queued and form the next batch, which starts a new
+  estimate. The send-queue test covers the single-message case; the "messages queued during
+  the failure" variant is reasoned from the pump loop.
+- `midi_clock` returns `u64`; Tauri serializes it as a JSON number. Values are µs since process
+  start, far below 2^53, so no precision loss.
+- `estimateOffset` assumes at least one sample.
+- The three log lines round to whole µs (`Math.round`) for readability; the offset itself is
+  used unrounded.
+
+**Agent check**
+
+`pnpm tauri dev` from `apps/desktop`, connected to the EP-133 through the Studio's connection
+menu (read-only: port metadata was listed, nothing stored was changed), then `Play pattern` for
+about 40 s before stopping. Log file `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log`:
+
+```
+[2026-12-11][02:04:29][page][INFO] [desktop] clock offset=494031 width=516 samples=8
+```
+
+Exactly one `clock offset=` line in the file and on the terminal, zero `clock discrepancy`
+lines, no panic. `timing` lines kept their shape and units (ms, two decimals) with lateness
+near 1 ms rather than the whole-pattern collapse the epoch mapping produced after a sleep:
+
+```
+[2026-12-11][02:05:18][timing][INFO] lateness window wake n=20 mean=0.90 p50=1.01 p99=1.01 max=1.01 | send n=20 mean=0.91 p50=1.03 p99=1.03 max=1.03 | late_on_arrival n=2 mean=24.10 p50=24.10 p99=24.10 max=24.10 | ipc n=24 mean=0.83 p50=1.00 p99=1.44 max=1.44
+[2026-12-11][02:05:33][timing][INFO] lateness window wake n=56 mean=0.78 p50=1.02 p99=1.02 max=1.02 | send n=56 mean=0.79 p50=1.04 p99=1.04 max=1.04 | late_on_arrival n=4 mean=3.00 p50=3.00 p99=3.58 max=3.58 | ipc n=58 mean=0.99 p50=1.58 p99=1.58 max=1.58
+[2026-12-11][02:05:43][timing][INFO] lateness window wake n=20 mean=0.83 p50=1.02 p99=1.02 max=1.02 | send n=20 mean=0.84 p50=1.04 p99=1.04 max=1.04 | late_on_arrival n=2 mean=2.94 p50=3.00 p99=3.26 max=3.26 | ipc n=22 mean=0.97 p50=1.62 p99=1.62 max=1.62
+```
