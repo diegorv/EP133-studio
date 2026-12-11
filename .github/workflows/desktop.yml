@@ -103,6 +103,9 @@ jobs:
       - name: Test the Rust workspace
         run: cargo test --locked --workspace
 
+      - name: Build the desktop polyfill
+        run: pnpm --filter @ep133/desktop build:polyfill
+
       - name: Test the desktop app crate
         run: cargo test --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
 
@@ -165,6 +168,9 @@ jobs:
       # null (which removes the key) if a future CLI runs the hook anyway. A hook that
       # runs logs "Running beforeBuildCommand", a line only the CLI prints, so the guard
       # greps that instead of the bare word, which pnpm also echoes with the script line.
+      - name: Build the desktop polyfill
+        run: pnpm --filter @ep133/desktop build:polyfill
+
       - name: Build the desktop app
         run: |
           set -o pipefail

@@ -2,8 +2,9 @@
 
 A desktop studio for your EP-133 K.O. II.
 
-The Studio in a Tauri 2 window. WKWebView has no Web MIDI, so `src-tauri/polyfill.js` implements the
-subset the Studio uses on top of the `midir` commands in `src-tauri/src/main.rs`.
+The Studio in a Tauri 2 window. WKWebView has no Web MIDI, so a TypeScript polyfill in
+[`src/`](src/) implements the subset the Studio uses on top of the `midir` commands in
+`src-tauri/src/main.rs`.
 
 The plan: [PLAN.md](PLAN.md). The prototype's findings, as history: [POC_REPORT.md](POC_REPORT.md).
 
@@ -33,15 +34,28 @@ From `apps/desktop`:
 pnpm tauri dev
 ```
 
-This builds the WASM bindings, starts Vite on `http://127.0.0.1:5175` and opens the window. Port 5175
-must be free, so stop any `pnpm dev:studio` first.
+This builds the polyfill and the WASM bindings, starts Vite on `http://127.0.0.1:5175` and opens the
+window. Port 5175 must be free, so stop any `pnpm dev:studio` first.
 
 To run the Studio in Chrome at the same time, open `http://127.0.0.1:5175` in Chrome. Both clients
 then append to the same debug log.
 
-In dev, the polyfill's `[tauri-poc]` lines go to
+In dev, the polyfill's `[desktop]` lines go to
 `~/Library/Logs/com.diegorv.koko.133studio/koko.133studio.log` (see [Logs](#logs)). The Studio's own
 debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite dev route until 44.
+
+## Polyfill
+
+The polyfill is the TypeScript in `apps/desktop/src/`, bundled by Vite into one IIFE at
+`apps/desktop/dist/polyfill.js`. `pnpm tauri dev` and `pnpm tauri build` build it through their
+`before*` commands, and `src-tauri` embeds that file as the window's initialization script.
+
+There is no watch mode. After editing anything in `src/`, restart `pnpm tauri dev`.
+`dist/polyfill.js` lives outside `src-tauri`, so the Tauri dev watcher does not see it.
+
+Plain `cargo build` or `cargo test` on `src-tauri` does not run the `before*` commands. Run
+`pnpm --filter @ep133/desktop build:polyfill` from the repo root first, or `build.rs` stops with the
+same instruction.
 
 ## Build
 
@@ -69,7 +83,7 @@ The file name is set explicitly in `main.rs`. The plugin derives the active file
 `Path::with_extension("log")`, which replaces everything after the last dot, so its default name
 `koko.133studio` would shorten to `koko.log`.
 
-In dev and in release, the polyfill's `[tauri-poc]` lines go to this file, through the `log_lines`
+In dev and in release, the polyfill's `[desktop]` lines go to this file, through the `log_lines`
 command. The Studio's own debug log still goes to `apps/studio/logs/ep133-debug.log` through the Vite
 dev route until 44.
 

@@ -6,11 +6,11 @@
   "build": {
     "devUrl": "http://127.0.0.1:5175",
     "frontendDist": "../../studio/dist",
-    "beforeDevCommand": "pnpm --filter @ep133/studio build:wasm && pnpm --filter @ep133/studio dev",
-    "beforeBuildCommand": "pnpm --filter @ep133/studio build"
+    "beforeDevCommand": "pnpm --filter @ep133/desktop build:polyfill && pnpm --filter @ep133/studio build:wasm && pnpm --filter @ep133/studio dev",
+    "beforeBuildCommand": "pnpm --filter @ep133/desktop build:polyfill && pnpm --filter @ep133/studio build"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [],
     "security": {
       "csp": null
