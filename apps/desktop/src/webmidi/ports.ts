@@ -392,12 +392,20 @@ export abstract class MidiPort extends EventTarget {
     error?: unknown,
   ): Promise<void> {
     if (this.connection === "pending" && this.state === "connected") {
-      if (opened) {
-        if (!this.#holding) {
-          // 35's disconnected open left this object pending without a native reference.
-          this.#holding = true;
+      if (opened && !this.#holding) {
+        // 35's disconnected open left this object pending without a native reference.
+        // The open it needs can fail too (a newer return joined a reopen that an earlier
+        // departure dropped): that is a failed reopen for this object.
+        this.#holding = true;
+        try {
           await this.deps.native.acquire(this.type, this.id);
+        } catch (acquireError) {
+          this.#holding = false;
+          opened = false;
+          error = acquireError;
         }
+      }
+      if (opened) {
         this.connection = "open";
         this.onOpen();
       } else {
