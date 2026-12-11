@@ -374,6 +374,8 @@ fn main() {
                 .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(Bridge { outputs, inputs: Mutex::default(), enumerator: Mutex::default() })
         .invoke_handler(tauri::generate_handler![
             midi_ports,

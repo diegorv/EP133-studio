@@ -1,6 +1,9 @@
 // The only module with side effects: it reads the page globals and installs the bootstrap.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import { bootstrap } from "./bootstrap";
+import { installSaveFilePicker } from "./shims/save-file-picker";
 import { createWebMidi } from "./webmidi/create-web-midi";
 import { createPollPortSource } from "./webmidi/poll-port-source";
 
@@ -23,5 +26,10 @@ bootstrap(window, {
         timers: { setInterval: (handler, ms) => window.setInterval(handler, ms) },
       }),
     }),
-  shims: [],
+  shims: [
+    {
+      name: "showSaveFilePicker",
+      install: () => installSaveFilePicker(window, { save, writeFile }),
+    },
+  ],
 });
