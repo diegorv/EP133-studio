@@ -1,6 +1,7 @@
 // The only module with side effects: it reads the page globals and installs the bootstrap.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { bootstrap } from "./bootstrap";
+import { installDebugSink } from "./debug-sink";
 import { createWebMidi } from "./webmidi/create-web-midi";
 import { createPollPortSource } from "./webmidi/poll-port-source";
 
@@ -23,5 +24,5 @@ bootstrap(window, {
         timers: { setInterval: (handler, ms) => window.setInterval(handler, ms) },
       }),
     }),
-  shims: [],
+  shims: [{ name: "debugSink", install: () => installDebugSink(globalThis, invoke) }],
 });
